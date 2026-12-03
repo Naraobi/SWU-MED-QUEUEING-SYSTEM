@@ -4,7 +4,6 @@ import { auth } from "../../../firebase";
 import {
   Bell,
   CheckCircle2,
-  CircleAlert,
   Clock3,
   Gauge,
   IdCard,
@@ -13,20 +12,13 @@ import {
   MoreHorizontal,
   RefreshCw,
   Sparkles,
-  Timer,
   TriangleAlert,
   Undo2,
   Users,
 } from 'lucide-react';
 
 import {
-  fetchNotifications,
-  fetchQueueState,
-} from '../../services/api';
-
-import {
   getUsers,
-  getDepartments,
   getTerminals,
   getDashboardAnalytics,
   getSecurityPinStatus,
@@ -35,19 +27,20 @@ import {
 import { useAuth } from '../../services/Authcontext';
 import { useQueue } from '../../context/QueueContext';
 
-import { DateRangePicker, StatCard } from './shared';
+import DashboardFilter from './DashboardFilter';
 import {
   SettingsExactCreatePinModal,
   SettingsExactPinSuccessModal,
 } from './AdminScreens';
 
+import { THEME } from './adminHelpers';
 import {
-  THEME,
-  getPresetRange,
-  formatRangeLabel,
-  formatShortDate,
-  toDateKey,
-} from './adminHelpers';
+  formatFilterLabel,
+  keyToDate,
+  makeDefaultFilter,
+  manilaTodayKey,
+  resolveDashboardRange,
+} from './manilaDate';
 
 import { formatLongDate } from './i18n';
 import { useLanguage } from './LanguageContext';
@@ -123,7 +116,6 @@ function buildInsights({
   skipped,
   completed,
   staffLabel,
-  terminalLabel,
   t,
 }) {
   const insights = [];
@@ -194,7 +186,17 @@ function DonutChart({ slices }) {
     0
   );
 
-  let offset = 0;
+  // Each slice starts where the previous one ended.
+  const arcs = slices.map((slice, index) => ({
+    slice,
+    length: (slice.value / (total || 1)) * circumference,
+    offset:
+      slices
+        .slice(0, index)
+        .reduce((sum, previous) => sum + previous.value, 0) /
+      (total || 1) *
+      circumference,
+  }));
 
   if (total === 0) {
     return (
@@ -221,31 +223,21 @@ function DonutChart({ slices }) {
       className="h-32 w-32 -rotate-90"
       aria-label="Queue status distribution"
     >
-      {slices.map((slice) => {
-        const length =
-          (slice.value / total) *
-          circumference;
-
-        const circle = (
-          <circle
-            key={slice.label}
-            cx="50"
-            cy="50"
-            r={radius}
-            fill="none"
-            style={{ stroke: slice.color }}
-            strokeWidth="13"
-            strokeDasharray={`${length} ${
-              circumference - length
-            }`}
-            strokeDashoffset={-offset}
-          />
-        );
-
-        offset += length;
-
-        return circle;
-      })}
+      {arcs.map(({ slice, length, offset }) => (
+        <circle
+          key={slice.label}
+          cx="50"
+          cy="50"
+          r={radius}
+          fill="none"
+          style={{ stroke: slice.color }}
+          strokeWidth="13"
+          strokeDasharray={`${length} ${
+            circumference - length
+          }`}
+          strokeDashoffset={-offset}
+        />
+      ))}
     </svg>
   );
 }
@@ -367,16 +359,26 @@ export default function AdminDashboard() {
   // STATE
   // ===================================================
 
-  const [dateRange, setDateRange] =
-    useState(() =>
-      getPresetRange('Today')
-    );
+  // The filter the dashboard is showing (date window + terminals).
+  // "Today" is resolved when a request is made (see manilaDate.js),
+  // so a dashboard left open past midnight moves on to the new day.
+  const [filter, setFilter] =
+    useState(makeDefaultFilter);
 
-  // Read inside fetch functions so a newly-applied range is
+  // Read inside fetch functions so a newly-applied filter is
   // used immediately, without restarting the 15s poll effect.
-  const dateRangeRef = useRef(
-    dateRange
-  );
+  const filterRef = useRef(filter);
+
+  // Bumped on reset so the filter bar re-mounts with fresh controls.
+  const [filterVersion, setFilterVersion] =
+    useState(0);
+
+  // Raw GET /api/dashboard/analytics answer for the applied date window.
+  const [analytics, setAnalytics] =
+    useState(null);
+
+  // Lets an older request finish without overwriting a newer one.
+  const requestRef = useRef(0);
 
   const [refreshing, setRefreshing] =
     useState(false);
@@ -387,20 +389,6 @@ export default function AdminDashboard() {
   const [loading, setLoading] =
     useState(true);
 
-  const [queueState, setQueueState] =
-    useState({
-      waitingQueue: [],
-      currentlyServing: null,
-      stats: {
-        waiting: 0,
-        completed: 0,
-        skipped: 0,
-      },
-    });
-
-  const [notifications, setNotifications] =
-    useState([]);
-
   const [staffLoading, setStaffLoading] =
     useState(true);
 
@@ -410,12 +398,9 @@ export default function AdminDashboard() {
   const [terminalLoading, setTerminalLoading] =
     useState(true);
 
-  const [terminalLabel, setTerminalLabel] =
-    useState('--');
-
-  // Raw lists (not just the derived "x/y" labels above) so the
-  // dispatch log below can look up each terminal's prefix and its
-  // assigned staff member's name.
+  // Raw lists (not just the derived "x/y" label) so the filter
+  // and the dispatch log below can look up each terminal's prefix
+  // and its assigned staff member's name.
   const [terminalRecords, setTerminalRecords] =
     useState([]);
 
@@ -423,77 +408,65 @@ export default function AdminDashboard() {
     useState([]);
 
   // ===================================================
-  // LOAD QUEUE + NOTIFICATIONS
+  // LOAD DASHBOARD ANALYTICS
   // ===================================================
-const loadDashboard = async () => {
-  try {
-    setRefreshing(true);
-    setError("");
+  //
+  // GET /api/dashboard/analytics?startDate=&endDate=
+  //
+  // The server pins an admin to their own department, so no
+  // department is sent. Terminals are filtered here rather than
+  // with ?counterIds=, because the server would then drop every
+  // waiting ticket (they have no terminal yet).
+  const loadDashboard = async ({ silent = false } = {}) => {
+    const requestId = ++requestRef.current;
 
-    if (!user) {
-      throw new Error("Authenticated user is required.");
-    }
+    try {
+      if (!silent) setRefreshing(true);
+      setError("");
 
-  const selectedRange = dateRangeRef.current;
+      if (!user) {
+        throw new Error("Authenticated user is required.");
+      }
 
-const startDate = toDateKey(
-  selectedRange.start
-);
+      const firebaseUser = auth.currentUser;
 
-const endDate = toDateKey(
-  selectedRange.end
-);
+      if (!firebaseUser) {
+        throw new Error(
+          "Firebase authentication session is not available."
+        );
+      }
 
-    const firebaseUser = auth.currentUser;
+      const { startDate, endDate } =
+        resolveDashboardRange(filterRef.current);
 
-    if (!firebaseUser) {
-      throw new Error(
-        "Firebase authentication session is not available."
+      const data = await getDashboardAnalytics(
+        firebaseUser,
+        startDate,
+        endDate
       );
+
+      if (requestId !== requestRef.current) return;
+
+      setAnalytics(data);
+    } catch (err) {
+      if (requestId !== requestRef.current) return;
+
+      console.error(
+        "Admin dashboard load error:",
+        err
+      );
+
+      setError(
+        err?.message ||
+          "Failed to load dashboard data."
+      );
+    } finally {
+      if (requestId === requestRef.current) {
+        setRefreshing(false);
+        setLoading(false);
+      }
     }
-
-    const analytics = await getDashboardAnalytics(
-      firebaseUser,
-      startDate,
-      endDate
-    );
-
-    setQueueState((previous) => ({
-      ...previous,
-      waitingQueue: [],
-      currentlyServing: null,
-      stats: {
-        waiting: analytics?.queue?.waiting ?? 0,
-        averageWait:
-          analytics?.queue?.averageWaitMinutes ?? 0,
-        completed: analytics?.queue?.completed ?? 0,
-        skipped: analytics?.queue?.skipped ?? 0,
-        terminalStats: {
-          active: analytics?.terminals?.active ?? 0,
-          total: analytics?.terminals?.total ?? 0,
-        },
-      },
-    }));
-
-    const notificationData =
-      await fetchNotifications(departmentPrefix);
-
-    setNotifications(notificationData || []);
-  } catch (err) {
-    console.error(
-      "Admin dashboard load error:",
-      err
-    );
-
-    setError(
-      err?.message ||
-        "Failed to load dashboard data."
-    );
-  } finally {
-    setRefreshing(false);
-    setLoading(false);
-  }
-};
+  };
 
   // ===================================================
   // LOAD STAFF COUNT
@@ -523,35 +496,13 @@ const endDate = toDateKey(
       );
     }
 
-    const [users, departments] =
-      await Promise.all([
-        getUsers(firebaseUser),
-        getDepartments(),
-      ]);
+    const users =
+      await getUsers(firebaseUser);
 
     const userList =
       Array.isArray(users)
         ? users
         : [];
-
-    const departmentList =
-      Array.isArray(departments)
-        ? departments
-        : [];
-      // -----------------------------------------------
-      // Find user's department
-      // -----------------------------------------------
-
-      let userDepartment = null;
-
-      if (currentDepartmentId) {
-        userDepartment =
-          departmentList.find(
-            (dept) =>
-              String(dept.department_id) ===
-              String(currentDepartmentId)
-          );
-      }
 
       // -----------------------------------------------
       // Only count Staff-role accounts.
@@ -580,13 +531,11 @@ const endDate = toDateKey(
       //
       // -----------------------------------------------
 
-      if (
-        !isSuperadmin &&
-        currentDepartmentId
-      ) {
+      if (!isSuperadmin) {
         visibleUsers =
           visibleUsers.filter(
             (staff) =>
+              Boolean(currentDepartmentId) &&
               normalizeDepartmentId(
                 staff
               ) ===
@@ -628,36 +577,13 @@ const endDate = toDateKey(
     setTerminalLoading(true);
 
     try {
-      const [terminals, departments] =
-        await Promise.all([
-          getTerminals(),
-          getDepartments(),
-        ]);
+      const terminals =
+        await getTerminals();
 
       const terminalList =
         Array.isArray(terminals)
           ? terminals
           : [];
-
-      const departmentList =
-        Array.isArray(departments)
-          ? departments
-          : [];
-
-      // -----------------------------------------------
-      // Find user's department
-      // -----------------------------------------------
-
-      let userDepartment = null;
-
-      if (currentDepartmentId) {
-        userDepartment =
-          departmentList.find(
-            (dept) =>
-              String(dept.department_id) ===
-              String(currentDepartmentId)
-          );
-      }
 
       // -----------------------------------------------
       // Superadmin
@@ -679,10 +605,7 @@ const endDate = toDateKey(
       //
       // -----------------------------------------------
 
-      if (
-        !isSuperadmin &&
-        currentDepartmentId
-      ) {
+      if (!isSuperadmin) {
         visibleTerminals =
           terminalList.filter(
             (terminal) =>
@@ -691,18 +614,6 @@ const endDate = toDateKey(
           );
       }
 
-      const activeCount =
-        visibleTerminals.filter(
-          (terminal) =>
-            normalizeStatus(
-              terminal.status
-            ) === 'active'
-        ).length;
-
-      setTerminalLabel(
-        `${activeCount}/${visibleTerminals.length}`
-      );
-
       setTerminalRecords(visibleTerminals);
     } catch (err) {
       console.error(
@@ -710,7 +621,6 @@ const endDate = toDateKey(
         err
       );
 
-      setTerminalLabel('--');
       setTerminalRecords([]);
     } finally {
       setTerminalLoading(false);
@@ -747,7 +657,7 @@ const endDate = toDateKey(
     const poll =
       setInterval(
         () => {
-          loadDashboard();
+          loadDashboard({ silent: true });
           refreshQueue(departmentPrefix, undefined, { silent: true });
         },
         15000
@@ -769,47 +679,214 @@ const endDate = toDateKey(
 ]);
 
   // ===================================================
-  // MANUAL REFRESH / FILTER
+  // APPLY / RESET FILTER
   // ===================================================
+  //
+  // Staff and terminal numbers are a snapshot of the department,
+  // not tied to a date, so only the analytics are re-requested.
 
-  async function handleApplyFilter() {
-    setRefreshing(true);
+  async function applyFilter(next) {
+    const before = resolveDashboardRange(filterRef.current);
+    const after = resolveDashboardRange(next);
 
-    try {
-      await Promise.all([
-        loadDashboard(),
-        loadStaffCount(),
-        loadTerminalCount(),
-        refreshQueue(departmentPrefix),
-      ]);
-    } finally {
-      setRefreshing(false);
+    filterRef.current = next;
+    setFilter(next);
+
+    // A new date window: drop the old numbers instead of showing
+    // them under the new label while the request is in flight.
+    if (
+      before.startDate !== after.startDate ||
+      before.endDate !== after.endDate
+    ) {
+      setAnalytics(null);
+      setLoading(true);
     }
-  }
 
-  async function applyDateRange(newRange) {
-    dateRangeRef.current = newRange;
-    setDateRange(newRange);
-    await handleApplyFilter();
+    await loadDashboard();
   }
 
   async function handleReset() {
-    await applyDateRange(
-      getPresetRange('Today')
-    );
+    setFilterVersion((version) => version + 1);
+    await applyFilter(makeDefaultFilter());
   }
 
   // ===================================================
   // QUEUE DATA
   // ===================================================
+  //
+  // GET /api/dashboard/analytics returns one row per ticket issued in
+  // the selected window (`queues`), already limited to this admin's
+  // department. Every number below is counted from those rows so
+  // the cards, the chart, the insights and the alerts all follow the same
+  // filter. (The server's own `queue.waiting` ignores the date window.)
+  //
+  // If an older server answers without `queues`, the server's totals
+  // are used and the terminal filter cannot narrow them.
 
-  const stats =
-    queueState?.stats || {
+  const selectedCounterIds = filter.counterIds;
+
+  const hasRows = Array.isArray(analytics?.queues);
+
+  const rows = useMemo(() => {
+    if (!hasRows) return [];
+
+    if (selectedCounterIds.length === 0) {
+      return analytics.queues;
+    }
+
+    const selected = new Set(selectedCounterIds);
+
+    // Waiting tickets have no terminal yet, so the terminal
+    // filter leaves them in.
+    return analytics.queues.filter(
+      (row) =>
+        row.status === 'waiting' ||
+        selected.has(String(row.counter_id))
+    );
+  }, [analytics, hasRows, selectedCounterIds]);
+
+  const stats = useMemo(() => {
+    if (!hasRows) {
+      const totals = analytics?.queue || {};
+
+      return {
+        waiting: totals.waiting ?? 0,
+        serving: totals.serving ?? 0,
+        completed: totals.completed ?? 0,
+        skipped: totals.skipped ?? 0,
+        averageWait: totals.averageWaitMinutes ?? 0,
+      };
+    }
+
+    const counts = {
       waiting: 0,
-      currentlyServing: 0,
+      serving: 0,
       completed: 0,
       skipped: 0,
     };
+
+    let waitSeconds = 0;
+    let waitedTickets = 0;
+
+    rows.forEach((row) => {
+      if (row.status === 'waiting') counts.waiting += 1;
+      else if (row.status === 'called' || row.status === 'serving') counts.serving += 1;
+      else if (row.status === 'completed') counts.completed += 1;
+      else if (row.status === 'cancelled') counts.skipped += 1;
+
+      if (row.issued_at && row.called_at) {
+        const seconds =
+          (new Date(row.called_at) - new Date(row.issued_at)) / 1000;
+
+        if (Number.isFinite(seconds) && seconds >= 0) {
+          waitSeconds += seconds;
+          waitedTickets += 1;
+        }
+      }
+    });
+
+    return {
+      ...counts,
+      averageWait:
+        waitedTickets > 0
+          ? Math.round(waitSeconds / waitedTickets / 60)
+          : 0,
+    };
+  }, [analytics, hasRows, rows]);
+
+  // Terminals offered by the filter (this department only).
+  const terminalOptions = useMemo(
+    () =>
+      terminalRecords.map((terminal) => ({
+        id: String(terminal.counter_id),
+        name:
+          terminal.prefix ||
+          `Terminal ${terminal.counter_number}`,
+      })),
+    [terminalRecords]
+  );
+
+  const terminalCardValue = useMemo(() => {
+    if (selectedCounterIds.length === 0) {
+      return `${analytics?.terminals?.active ?? 0}/${analytics?.terminals?.total ?? 0}`;
+    }
+
+    const selected = new Set(selectedCounterIds);
+
+    const chosen = terminalRecords.filter((terminal) =>
+      selected.has(String(terminal.counter_id))
+    );
+
+    const active = chosen.filter(
+      (terminal) => normalizeStatus(terminal.status) === 'active'
+    ).length;
+
+    return `${active}/${chosen.length}`;
+  }, [analytics, selectedCounterIds, terminalRecords]);
+
+  // With terminals selected, "staff" means the people assigned
+  // to those terminals; otherwise it is the whole department.
+  const staffCardValue = useMemo(() => {
+    if (selectedCounterIds.length === 0) return staffLabel;
+
+    const selected = new Set(selectedCounterIds);
+
+    const assigned = new Set(
+      terminalRecords
+        .filter(
+          (terminal) =>
+            selected.has(String(terminal.counter_id)) &&
+            terminal.assigned_staff_id
+        )
+        .map((terminal) => String(terminal.assigned_staff_id))
+    );
+
+    const chosen = staffRecords.filter((staff) =>
+      assigned.has(String(staff?.user_id ?? staff?.id))
+    );
+
+    const active = chosen.filter(
+      (staff) => normalizeStatus(staff.status) === 'active'
+    ).length;
+
+    return `${active}/${chosen.length}`;
+  }, [selectedCounterIds, staffLabel, staffRecords, terminalRecords]);
+
+  // ===================================================
+  // RECENT ALERTS
+  // ===================================================
+  //
+  // "Ticket issued" / "ticket completed" events for tickets in the
+  // selected window, newest first. Built from the same rows as the
+  // numbers above, so the list follows the date and terminal filter.
+
+  const alerts = useMemo(() => {
+    const events = [];
+
+    rows.forEach((row) => {
+      if (row.issued_at) {
+        events.push({
+          id: `issued-${row.queue_id}`,
+          kind: 'issued',
+          number: row.queue_number,
+          at: row.issued_at,
+        });
+      }
+
+      if (row.completed_at) {
+        events.push({
+          id: `completed-${row.queue_id}`,
+          kind: 'completed',
+          number: row.queue_number,
+          at: row.completed_at,
+        });
+      }
+    });
+
+    return events
+      .sort((a, b) => new Date(b.at) - new Date(a.at))
+      .slice(0, 100);
+  }, [rows]);
 
   // ===================================================
   // QUEUE DISTRIBUTION
@@ -838,7 +915,7 @@ const endDate = toDateKey(
       label: 'Serving',
       labelKey: 'dashboard.servingLabel',
       value: Number(
-        stats.currentlyServing || 0
+        stats.serving || 0
       ),
       color: 'var(--admin-chart-serving)',
     },
@@ -891,9 +968,18 @@ const endDate = toDateKey(
     return map;
   }, [staffRecords]);
 
+  // This log is the live state (who is being called/served right now),
+  // so it is not date-based; it only follows the terminal filter.
   const dispatchLog = useMemo(() => {
+    const selected = new Set(selectedCounterIds);
+
     return [...activeTickets]
-      .filter((ticket) => ticket?.counterId)
+      .filter(
+        (ticket) =>
+          ticket?.counterId &&
+          (selected.size === 0 ||
+            selected.has(String(ticket.counterId)))
+      )
       .sort(
         (a, b) =>
           new Date(b.calledAt || 0).getTime() -
@@ -940,7 +1026,7 @@ const endDate = toDateKey(
           statusText,
         };
       });
-  }, [activeTickets, terminalByCounterId, staffById]);
+  }, [activeTickets, terminalByCounterId, staffById, selectedCounterIds]);
 
   // ===================================================
   // AI INSIGHTS
@@ -954,39 +1040,37 @@ const endDate = toDateKey(
         waiting: stats.waiting,
         skipped: stats.skipped,
         completed: stats.completed,
-        staffLabel,
-        terminalLabel,
+        staffLabel: staffCardValue,
         t,
       })
     : [];
 
   // ===================================================
-  // CURRENT DATE
+  // SELECTED PERIOD (Manila time)
   // ===================================================
 
-  const currentDate = formatLongDate(
-    new Date(),
-    langCode
-  );
+  const todayKey = manilaTodayKey();
+
+  const appliedRange = resolveDashboardRange(filter);
 
   const isTodayOnly =
-    toDateKey(dateRange.start) ===
-      toDateKey(new Date()) &&
-    toDateKey(dateRange.end) ===
-      toDateKey(new Date());
+    appliedRange.startDate === todayKey &&
+    appliedRange.endDate === todayKey;
 
   const rangeSubtitle = isTodayOnly
-    ? `${t('common.today')} · ${currentDate}`
-    : `${formatRangeLabel(
-        dateRange,
+    ? `${t('common.today')} · ${formatLongDate(
+        keyToDate(todayKey),
         langCode
-      )} · ${formatShortDate(
-        dateRange.start,
-        langCode
-      )} – ${formatShortDate(
-        dateRange.end,
-        langCode
-      )}, ${dateRange.end.getFullYear()}`;
+      )}`
+    : formatFilterLabel(filter, t('common.today'), langCode);
+
+  // The server pins an admin to one department; show which.
+  const departmentName =
+    analytics?.department?.name ||
+    (typeof user?.department === 'string'
+      ? user.department
+      : user?.department?.name) ||
+    '';
 
   // ===================================================
   // RENDER
@@ -1011,50 +1095,17 @@ const endDate = toDateKey(
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        {/* FILTER: date window + terminals (department is locked) */}
 
-          {/* RANGE */}
-
-          <DateRangePicker
-            value={dateRange}
-            onApply={applyDateRange}
-          />
-
-          {/* APPLY FILTER */}
-
-          <button
-            type="button"
-            onClick={
-              handleApplyFilter
-            }
-            disabled={refreshing}
-            className="flex h-[50px] items-center gap-2 rounded-lg bg-[#9D0A0E] px-6 text-sm font-bold tracking-[0.6px] text-white hover:bg-[#7d0809] disabled:cursor-not-allowed disabled:opacity-70"
-          >
-            {refreshing && (
-              <RefreshCw
-                size={12}
-                className="animate-spin"
-              />
-            )}
-
-            {refreshing
-              ? t('common.applying')
-              : t('common.applyFilter')}
-          </button>
-
-          {/* RESET */}
-
-          <button
-            type="button"
-            onClick={
-              handleReset
-            }
-            disabled={refreshing}
-            className="flex h-[50px] items-center rounded-lg border border-[#C3C6D7] bg-white px-5 text-sm font-semibold text-[#4B5563] hover:bg-[#F1F3F5] disabled:cursor-not-allowed disabled:opacity-70"
-          >
-            {t('common.reset')}
-          </button>
-        </div>
+        <DashboardFilter
+          key={filterVersion}
+          applied={filter}
+          onApply={applyFilter}
+          onReset={handleReset}
+          terminalOptions={terminalOptions}
+          departmentName={departmentName}
+          busy={refreshing}
+        />
       </div>
 
       {/* =================================================
@@ -1088,7 +1139,7 @@ const endDate = toDateKey(
 
               <DashboardStatCard
           label="Average Wait"
-          value={`${stats.averageWait || 0}m`}
+          value={loading ? '…' : `${stats.averageWait || 0}m`}
           caption="Average patient wait"
           icon={Clock3}
         />
@@ -1124,15 +1175,19 @@ const endDate = toDateKey(
           value={
             staffLoading
               ? '…'
-              : staffLabel
+              : staffCardValue
           }
-          caption={t('dashboard.stat.staffOnDuty')}
+          caption={
+            selectedCounterIds.length > 0
+              ? t('dashboard.stat.staffOnTerminals')
+              : t('dashboard.stat.staffOnDuty')
+          }
           icon={IdCard}
         />
 
       <DashboardStatCard
         label="Terminal"
-        value={`${stats.terminalStats?.active || 0}/${stats.terminalStats?.total || 0}`}
+        value={loading || terminalLoading ? '…' : terminalCardValue}
         caption="Active terminals / total"
         icon={Monitor}
       />
@@ -1196,95 +1251,82 @@ const endDate = toDateKey(
             RECENT ALERTS
         ================================================= */}
 
-        <section className="rounded-xl border border-[#C3C6D7] bg-white p-5">
+        {/*
+          The card never grows with its list. On a single column it is capped
+          at 22rem; from lg up the list is taken out of the grid row's height
+          calculation (absolute), so the row is as tall as the two cards next
+          to it and only the list scrolls. The header stays put.
+        */}
 
-          <div className="mb-3 flex items-center justify-between">
+        <section className="relative flex max-h-[22rem] min-h-[18rem] flex-col rounded-xl border border-[#C3C6D7] bg-white p-5 lg:max-h-none lg:min-h-0 lg:p-0">
 
-            <h2 className="text-lg font-semibold text-[#1F2937]">
-              {t('dashboard.recentAlerts')}
-            </h2>
+          <div className="flex min-h-0 flex-1 flex-col lg:absolute lg:inset-0 lg:p-5">
 
-            <MoreHorizontal
-              size={15}
-              className="text-slate-400"
-            />
-          </div>
+            <div className="mb-3 flex shrink-0 items-center justify-between">
 
-          <div className="space-y-2">
+              <h2 className="text-lg font-semibold text-[#1F2937]">
+                {t('dashboard.recentAlerts')}
+              </h2>
 
-            {loading && (
-              <p className="py-6 text-center text-xs text-slate-400">
-                {t('dashboard.loadingAlerts')}
-              </p>
-            )}
+              <MoreHorizontal
+                size={15}
+                className="text-slate-400"
+              />
+            </div>
 
-            {!loading &&
-              notifications.map(
-                (alert) => {
-                  const tier =
-                    alert.type ===
-                      'critical' ||
-                    alert.type ===
-                      'offline' ||
-                    alert.type ===
-                      'error'
-                      ? 'critical'
-                      : alert.type ===
-                          'system' ||
-                        alert.type ===
-                          'queue'
-                        ? 'info'
-                        : 'warning';
+            <div className="min-h-0 flex-1 space-y-2 overflow-y-auto pr-1">
 
-                  const Icon =
-                    tier === 'critical'
-                      ? CircleAlert
-                      : tier === 'warning'
-                        ? TriangleAlert
-                        : Info;
+              {loading && (
+                <p className="py-6 text-center text-xs text-slate-400">
+                  {t('dashboard.loadingAlerts')}
+                </p>
+              )}
 
-                  const colors =
-                    tier === 'critical'
-                      ? 'border-[#9D0A0E]/20 bg-[#9D0A0E]/5 text-[#9D0A0E]'
-                      : tier === 'warning'
-                        ? 'border-amber-200 bg-amber-50 text-amber-600'
-                        : 'border-blue-100 bg-blue-50 text-blue-600';
+              {!loading &&
+                alerts.map((alert) => {
+                  const completed = alert.kind === 'completed';
+                  const Icon = completed ? CheckCircle2 : Info;
 
                   return (
                     <div
-                      key={
-                        alert.id
-                      }
-                      className={`flex gap-2 rounded-md border px-2.5 py-2 ${colors}`}
+                      key={alert.id}
+                      className="flex gap-2 rounded-md border border-[#E5E7EB] bg-[#F8F9FA] px-2.5 py-2"
                     >
                       <Icon
                         size={13}
-                        className="mt-0.5 shrink-0"
+                        className={`mt-0.5 shrink-0 ${
+                          completed
+                            ? 'text-emerald-700'
+                            : 'text-[#9D0A0E]'
+                        }`}
                       />
 
-                      <div>
-                        <p className="text-xs font-semibold">
-                          {alert.title ||
-                            t('dashboard.alertFallback')}
+                      <div className="min-w-0">
+                        <p className="text-xs font-semibold text-[#1F2937]">
+                          {t(
+                            completed
+                              ? 'dashboard.alertCompleted'
+                              : 'dashboard.alertIssued'
+                          )}
                         </p>
 
-                        <p className="mt-0.5 text-xs text-[#4B5563]">
-                          {alert.message ||
-                            ''}
+                        <p className="mt-0.5 break-words text-xs text-[#4B5563]">
+                          {t('dashboard.alertTicket', {
+                            number: alert.number,
+                          })}
                         </p>
                       </div>
                     </div>
                   );
-                }
-              )}
+                })}
 
-            {!loading &&
-              notifications.length ===
-                0 && (
-                <p className="py-6 text-center text-xs text-slate-400">
-                  {t('dashboard.noRecentAlerts')}
-                </p>
-              )}
+              {!loading &&
+                alerts.length === 0 && (
+                  <p className="py-6 text-center text-xs text-slate-400">
+                    {t('dashboard.noRecentAlerts')}
+                  </p>
+                )}
+            </div>
           </div>
         </section>
 
@@ -1344,7 +1386,11 @@ const endDate = toDateKey(
           {!loading &&
             !hasDistributionData && (
               <p className="text-center text-[10px] text-slate-400">
-                {t('dashboard.noActivityToday')}
+                {t(
+                  isTodayOnly
+                    ? 'dashboard.noActivityToday'
+                    : 'dashboard.noActivityRange'
+                )}
               </p>
             )}
         </section>
