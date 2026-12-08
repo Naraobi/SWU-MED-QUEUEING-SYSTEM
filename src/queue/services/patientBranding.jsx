@@ -1,8 +1,12 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { API_URL, brandingMediaUrl } from './apiBase';
 
+export const DEFAULT_SYSTEM_DESCRIPTION =
+  'Smart Queueing & Workstation Management System designed to optimize patient routing, terminal efficiency, and department queues across clinical divisions.';
+
 const DEFAULT_BRANDING = {
   systemName: 'SWUMed Queuing System',
+  systemDescription: DEFAULT_SYSTEM_DESCRIPTION,
   logo: null,
   loginBackground: null,
   accent: '#9D0A0E',
@@ -44,7 +48,7 @@ export async function fetchPatientBranding() {
 }
 
 export async function publishPatientBranding(
-  { systemName, logo, loginBackground, accent },
+  { systemName, systemDescription, logo, loginBackground, accent },
   firebaseUser
 ) {
   if (!firebaseUser) throw new Error('A signed-in Super Admin is required to publish branding.');
@@ -54,6 +58,7 @@ export async function publishPatientBranding(
     headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
     body: JSON.stringify({
       systemName,
+      systemDescription,
       logo: logo || null,
       loginBackground: loginBackground || null,
       accent,

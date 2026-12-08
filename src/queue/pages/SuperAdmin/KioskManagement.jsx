@@ -639,7 +639,7 @@ async function handleSaveKiosk() {
     } catch (err) {
       console.error('OPEN ADD TERMINAL ERROR:', err);
 
-      setTerminalError(err.message || 'Unable to prepare counter.');
+      setTerminalError(err.message || 'Unable to prepare terminal.');
     }
   }
 
@@ -799,7 +799,7 @@ async function handleSaveKiosk() {
     } catch (err) {
       console.error('SAVE TERMINAL ERROR:', err);
 
-      setTerminalError(err.message || 'Failed to save counter.');
+      setTerminalError(err.message || 'Failed to save terminal.');
     } finally {
       setSavingTerminal(false);
     }
@@ -840,7 +840,7 @@ async function handleSaveKiosk() {
           </h1>
 
           <p className="mt-1 text-sm text-[#4B5563]">
-            Manage kiosks, departments, and counters.
+            Manage kiosks, departments, and terminals.
           </p>
         </div>
 <div className="flex items-center gap-3">
@@ -1040,18 +1040,18 @@ async function handleSaveKiosk() {
                                 </span>
                               </button>
 
-                              {/* COUNTERS */}
+                              {/* TERMINALS */}
 
                               {isDepartmentExpanded && (
                                 <div className="border-t border-[#E5E7EB] bg-[#F8F9FA]/50 px-4 py-4">
                                   <div className="flex items-center justify-between">
                                     <div>
                                       <h4 className="text-xs font-semibold uppercase tracking-wide text-[#4B5563]">
-                                        Counters
+                                        Terminals
                                       </h4>
 
                                       <p className="mt-1 text-xs text-[#9CA3AF]">
-                                        Counters assigned to this department
+                                        Terminals assigned to this department
                                       </p>
                                     </div>
 
@@ -1062,7 +1062,7 @@ async function handleSaveKiosk() {
                                         openTerminalModal(department);
                                       }}
                                       className="flex h-8 w-8 items-center justify-center rounded-lg border border-[#E5E7EB] bg-white text-[#4B5563] transition hover:border-[#9D0A0E] hover:text-[#9D0A0E]"
-                                      title="Add Counter"
+                                      title="Add Terminal"
                                     >
                                       <Plus size={16} />
                                     </button>
@@ -1080,7 +1080,7 @@ async function handleSaveKiosk() {
                                         >
                                           <div className="min-w-0">
                                             <p className="text-sm font-medium text-[#1F2937]">
-                                              Counter {terminal.counter_number}
+                                              Terminal {terminal.counter_number}
                                             </p>
 
                                             <p className="mt-1 text-xs text-[#4B5563]">
@@ -1113,7 +1113,7 @@ async function handleSaveKiosk() {
                                     </div>
                                   ) : (
                                     <div className="mt-4 rounded-lg border border-dashed border-[#E5E7EB] bg-white p-4 text-center text-xs text-[#4B5563]">
-                                      No counters assigned to this department.
+                                      No terminals assigned to this department.
                                     </div>
                                   )}
                                 </div>
@@ -1535,12 +1535,12 @@ const unlockStatus =
               <div>
                 <h3 className="text-lg font-semibold text-[#1F2937]">
                   {terminalModal.mode === 'edit'
-                    ? 'Edit Counter'
-                    : 'Add Counter'}
+                    ? 'Edit Terminal'
+                    : 'Add Terminal'}
                 </h3>
 
                 <p className="mt-0.5 text-sm text-[#6B7280]">
-                  Create a new service counter for this department.
+                  Create a new terminal for this department.
                 </p>
 
                 {terminalModal.mode === 'add' && (
@@ -1585,10 +1585,10 @@ const unlockStatus =
                 )}
               </div>
 
-              {/* Counter Name */}
+              {/* Terminal Name */}
               <div>
                 <label className="mb-1.5 block text-sm font-medium text-[#374151]">
-                  Counter Name <span className="text-[#9D0A0E]">*</span>
+                  Terminal Name <span className="text-[#9D0A0E]">*</span>
                 </label>
 
                 <input
@@ -1611,11 +1611,11 @@ const unlockStatus =
                 />
               </div>
 
-              {/* Counter Code / ID */}
+              {/* Terminal Code / ID */}
               <div>
                 <div className="flex items-center justify-between mb-1.5">
                   <label className="block text-sm font-medium text-[#374151]">
-                    Counter Code / ID <span className="text-[#9D0A0E]">*</span>
+                    Terminal Code / ID <span className="text-[#9D0A0E]">*</span>
                   </label>
                   <span className="text-xs text-[#6B7280]">Auto-generated</span>
                 </div>
@@ -1737,7 +1737,7 @@ const unlockStatus =
                 ) : (
                   <>
                     <Plus size={16} />
-                    Add Counter
+                    Add Terminal
                   </>
                 )}
               </button>

@@ -24,6 +24,7 @@ import { useLanguage } from '../../services/language';
 import SharedProfileModal, {
   getStoredProfileAvatar,
 } from '../../components/modals/ProfileModal';
+import SharedLogoutModal from '../../components/modals/LogoutModal';
 
 
 const NAV_ITEMS = [
@@ -201,12 +202,14 @@ function handleNavigate(key) {
 }
 
   // Logout logic
-  function handleLogout() {
-    navigate('/superadmin/login', { replace: true });
-
-    signOut().catch((error) => {
+  async function handleLogout() {
+    try {
+      await signOut();
+    } catch (error) {
       console.error('Logout error:', error);
-    });
+    } finally {
+      navigate('/superadmin/login', { replace: true });
+    }
   }
 
   return (
@@ -282,7 +285,7 @@ function handleNavigate(key) {
         {/* Main area */}
         <div className="flex flex-1 flex-col">
           {/* Header — Figma: avatar + "Role / Page" on the left, bell + identity on the right */}
-          <header className="flex items-center justify-between gap-4 border-b border-[#E5E7EB] bg-white px-8 py-3.5">
+          <header className="sticky top-0 z-30 flex items-center justify-between gap-4 border-b border-[#E5E7EB] bg-white px-8 py-3.5">
             <div className="flex min-w-0 items-center gap-4">
               <span
                 aria-hidden="true"
@@ -412,76 +415,19 @@ function handleNavigate(key) {
   );
 }
 
-// Closes a modal on Escape and locks background scrolling while it is open.
-function useModalBehavior(onClose) {
-  useEffect(() => {
-    const handleEscape = (event) => {
-      if (event.key === 'Escape') onClose();
-    };
 
-    document.addEventListener('keydown', handleEscape);
-    const previousOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-
-    return () => {
-      document.removeEventListener('keydown', handleEscape);
-      document.body.style.overflow = previousOverflow;
-    };
-  }, [onClose]);
-}
-
-// Internal Logout Confirmation Modal Component — proportions follow the Figma frame
+// Super Admin uses the shared logout modal but keeps its own i18n strings.
 function LogoutModal({ onCancel, onConfirm }) {
-  useModalBehavior(onCancel);
-
   const { t } = useLanguage();
 
   return (
-    <div
-      className="swu-enter-fade fixed inset-0 z-[100] flex items-center justify-center bg-slate-900/45 px-4"
-      onClick={onCancel}
-    >
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="logout-title"
-        aria-describedby="logout-description"
-        onClick={(event) => event.stopPropagation()}
-        className="swu-pop w-full max-w-[520px] rounded-2xl bg-white px-10 py-9 text-center shadow-[0_24px_60px_rgba(15,23,42,0.25)]"
-      >
-        <h2
-          id="logout-title"
-          className="text-[28px] font-bold leading-tight text-[#1F2937]"
-        >
-          {t('sa.nav.logoutConfirmTitle')}
-        </h2>
-
-        <p
-          id="logout-description"
-          className="mx-auto mt-4 max-w-[400px] text-[15px] leading-relaxed text-[#6B7280]"
-        >
-          {t('sa.nav.logoutConfirmBody')}
-        </p>
-
-        <div className="mt-8 flex gap-4">
-          <button
-            type="button"
-            onClick={onCancel}
-            className="h-12 flex-1 rounded-lg border-2 border-[#9EC5FE] bg-white text-[17px] font-semibold text-[#1F2937] transition-colors hover:bg-[#F4F8FF] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#9EC5FE]"
-          >
-            {t('sa.common.cancel')}
-          </button>
-
-          <button
-            type="button"
-            onClick={onConfirm}
-            autoFocus
-            className="h-12 flex-1 rounded-lg bg-[#8B0000] text-[17px] font-semibold text-white transition-colors hover:bg-[#6F0000] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#8B0000]/50"
-          >
-            {t('sa.nav.logout')}
-          </button>
-        </div>
-      </div>
-    </div>
+    <SharedLogoutModal
+      onCancel={onCancel}
+      onConfirm={onConfirm}
+      title={t('sa.nav.logoutConfirmTitle')}
+      description={t('sa.nav.logoutConfirmBody')}
+      cancelLabel={t('sa.common.cancel')}
+      confirmLabel={t('sa.nav.logout')}
+    />
   );
 }

@@ -20,7 +20,7 @@ export default function Login() {
   loading: sessionLoading,
 } = useAuth();
   const navigate = useNavigate();
-  const { systemName, logo, loginBackground, updatedAt } = usePatientBranding();
+  const { systemName, systemDescription, logo, loginBackground, updatedAt } = usePatientBranding();
   const loginBackgroundImage = useResolvedImage(
     brandingMediaUrl(loginBackground, 'loginBackground', updatedAt),
     LoginBG1
@@ -316,13 +316,13 @@ async function handlePasswordChangeSuccess(
         className="pointer-events-none absolute inset-0 bg-[#6B1119]/45"
       />
 
-      <div className="relative z-10 flex min-h-screen flex-col gap-8 px-4 py-6 sm:px-8 lg:flex-row lg:items-stretch lg:gap-12 lg:px-12 lg:py-10">
+      <div className="relative z-10 flex min-h-screen flex-col gap-8 px-4 py-6 sm:px-8 lg:flex-row lg:items-end lg:gap-12 lg:py-10 lg:pb-40 lg:pl-20 lg:pr-12">
 
         {/* =====================================================
             LOGIN CARD
         ===================================================== */}
 
-        <div className="swu-pop w-full shrink-0 self-center rounded-2xl bg-white p-8 shadow-2xl sm:p-10 lg:max-w-md">
+        <div className="swu-pop w-full shrink-0 self-center rounded-2xl bg-white p-8 shadow-2xl sm:p-10 lg:max-w-md lg:self-end">
 
           {/* LOGO + TITLE */}
 
@@ -568,15 +568,13 @@ async function handlePasswordChangeSuccess(
             WELCOME PANEL
         ===================================================== */}
 
-        <div className="swu-enter hidden flex-1 flex-col justify-end pb-12 lg:flex">
-          <h1 className="text-3xl font-bold text-white">
+        <div className="swu-enter hidden flex-1 flex-col lg:flex">
+          <h1 className="text-3xl font-bold text-white lg:text-4xl">
             Welcome to {systemName}
           </h1>
 
-          <p className="mt-3 max-w-lg text-sm leading-6 text-white/90">
-            Smart Queueing &amp; Workstation Management System designed to
-            optimize patient routing, terminal efficiency, and department
-            queues across clinical divisions.
+          <p className="mt-4 max-w-xl text-base leading-7 text-white/90 lg:text-lg">
+            {systemDescription}
           </p>
         </div>
 

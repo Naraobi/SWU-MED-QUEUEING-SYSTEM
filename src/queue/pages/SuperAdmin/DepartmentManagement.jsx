@@ -117,7 +117,7 @@ function getPageNumbers(currentPage, totalPages) {
 // ===========================================================
 
 /* =========================================================
-   DEPARTMENT VOLUME — bar chart
+   DEPARTMENT VOLUME - curved line chart
    Waiting patients per department. Plain SVG, no library.
 ========================================================= */
 
@@ -860,7 +860,7 @@ function ResetDepartmentConfirmationModal({
 
           <p className="mt-3 text-xs leading-5 text-[#4B5563]">
             The selected department{count === 1 ? '' : 's'} will be permanently
-            deleted along with their associated counters.
+            deleted along with their associated terminals.
           </p>
 
           <p className="mt-2 text-xs font-semibold text-[#9D0A0E]">
@@ -948,7 +948,7 @@ return (
           </p>
 
           <p className="mt-1 text-xs text-[#4B5563]">
-            This action permanently deletes the selected department(s) from the database, including their associated counters.
+            This action permanently deletes the selected department(s) from the database, including their associated terminals.
           </p>
         </div>
 
@@ -1471,7 +1471,7 @@ async function fetchDepartments(
           );
 
         // -------------------------------------------------------
-        // FIND COUNTERS FOR THIS DEPARTMENT
+        // FIND TERMINALS FOR THIS DEPARTMENT
         // -------------------------------------------------------
 
 // =========================================================
@@ -2442,7 +2442,7 @@ return (
 
       {/* DEPARTMENT */}
 
-      <div className="swu-card flex flex-col justify-between rounded-xl border border-[#E5E7EB] bg-white p-4 shadow-sm">
+      <div className="swu-card flex flex-col justify-between rounded-xl border border-[#E5E7EB] bg-white p-4 shadow-sm transition-all duration-200 hover:-translate-y-1 hover:border-[#9D0A0E]/30 hover:shadow-md">
 
         <div className="flex items-center justify-between">
 
@@ -2472,7 +2472,7 @@ return (
       </div>
         {/* TOTAL WAITING */}
 
-        <div className="swu-card flex flex-col justify-between rounded-xl border border-[#E5E7EB] bg-white p-4 shadow-sm">
+        <div className="swu-card flex flex-col justify-between rounded-xl border border-[#E5E7EB] bg-white p-4 shadow-sm transition-all duration-200 hover:-translate-y-1 hover:border-[#9D0A0E]/30 hover:shadow-md">
 
           <div className="flex items-center justify-between">
 
@@ -2503,7 +2503,7 @@ return (
 
         {/* AVERAGE WAIT */}
 
-        <div className="swu-card flex flex-col justify-between rounded-xl border border-[#E5E7EB] bg-white p-4 shadow-sm">
+        <div className="swu-card flex flex-col justify-between rounded-xl border border-[#E5E7EB] bg-white p-4 shadow-sm transition-all duration-200 hover:-translate-y-1 hover:border-[#9D0A0E]/30 hover:shadow-md">
 
           <div className="flex items-center justify-between">
 
@@ -2534,12 +2534,12 @@ return (
 
         {/* TERMINAL */}
 
-        <div className="swu-card flex flex-col justify-between rounded-xl border border-[#E5E7EB] bg-white p-4 shadow-sm">
+        <div className="swu-card flex flex-col justify-between rounded-xl border border-[#E5E7EB] bg-white p-4 shadow-sm transition-all duration-200 hover:-translate-y-1 hover:border-[#9D0A0E]/30 hover:shadow-md">
 
           <div className="flex items-center justify-between">
 
             <span className="text-xs font-bold uppercase tracking-wider text-[#4B5563]">
-              COUNTERS
+              TERMINALS
             </span>
 
             <Monitor
@@ -2558,7 +2558,7 @@ return (
             </p>
 
             <p className="mt-1 text-xs font-semibold uppercase tracking-wider text-[#4B5563]">
-              ACTIVE COUNTERS
+              ACTIVE TERMINALS
             </p>
 
           </div>
@@ -2822,14 +2822,30 @@ return (
           DEPARTMENT VOLUME
       ===================================================== */}
 
-      <div className="rounded-xl border border-[#E5E7EB] bg-white p-6 shadow-sm">
-        <h2 className="text-base font-bold text-[#1F2937]">
-          Department Volume
-        </h2>
-
-        <p className="mt-0.5 text-xs text-[#4B5563]">
-          Waiting patients per department
-        </p>
+      <div className="swu-card rounded-xl border border-[#E5E7EB] bg-white p-6 shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:border-[#9D0A0E]/30 hover:shadow-md">
+        <div className="flex items-start justify-between gap-3">
+          <div>
+            <h2 className="text-base font-bold text-[#1F2937]">
+              Department Volume
+            </h2>
+            <p className="mt-0.5 text-xs text-[#4B5563]">
+              Waiting patients per department
+            </p>
+          </div>
+          <button type="button" onClick={() => {
+                const rows = departments.map((d) => ({ name: d.department_name || d.name || 'Department', waiting: Number(d.waiting) || 0, est_wait_mins: d.est_time || 0 }));
+                const csv = [['Department','Waiting','Est Wait (mins)'], ...rows.map((r) => [r.name, r.waiting, r.est_wait_mins])].map((r) => r.map((v) => '"' + String(v).replace(/"/g, '""') + '"').join(',')).join('\n');
+                const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = 'department-volume.csv';
+                document.body.appendChild(a);
+                a.click();
+                a.remove();
+                URL.revokeObjectURL(url);
+              }} className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-[#E5E7EB] bg-white text-[#4B5563] transition hover:bg-[#FBF1F1] hover:text-[#9D0A0E]" aria-label="Export graph" title="Export graph"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg></button>
+        </div>
 
         <div className="mt-4">
           <DepartmentVolumeChart departments={departments} />

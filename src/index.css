@@ -58,7 +58,7 @@ body,
    JSX instead of requiring those files to be rewritten. */
 
 .staff-shell {
-  --staff-accent: #9d0a0e;
+  --staff-accent: var(--swu-accent, #9d0a0e);
   --staff-accent-strong: color-mix(in srgb, var(--staff-accent) 82%, #000);
   --staff-accent-soft: color-mix(in srgb, var(--staff-accent) 8%, #fff);
   --staff-accent-text: var(--staff-accent);
@@ -309,7 +309,7 @@ body {
    brackets and hashes Tailwind puts in generated selectors. */
 
 .admin-shell {
-  --admin-accent: #9d0a0e;
+  --admin-accent: var(--swu-accent, #9d0a0e);
   --admin-accent-strong: color-mix(in srgb, var(--admin-accent) 82%, #000);
   --admin-accent-soft: color-mix(in srgb, var(--admin-accent) 8%, #fff);
   --admin-accent-text: var(--admin-accent);

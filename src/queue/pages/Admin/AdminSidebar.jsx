@@ -65,13 +65,13 @@ export default function AdminSidebar({ activeItem = 'dashboard', onSelect = () =
           ))}
         </nav>
 
-        <div className="mt-auto flex h-[var(--bottom-bar-height)] shrink-0 items-center border-t border-slate-100 px-3 py-0">
+        <div className="mt-auto flex h-[var(--bottom-bar-height)] shrink-0 items-center border-t border-[#E5E7EB] px-3">
           <button
             type="button"
             onClick={() => setShowLogoutModal(true)}
-            className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-semibold text-[#9D0A0E] transition hover:bg-[#9D0A0E]/5"
+            className="swu-press group flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-semibold text-[#9D0A0E] transition-all duration-200 hover:translate-x-1 hover:bg-[#FBF1F1]"
           >
-            <LogOut size={17} />
+            <LogOut size={18} />
             {t('nav.logout')}
           </button>
         </div>
@@ -153,7 +153,7 @@ const profileRole =
 
   return (
     <>
-      <header className="flex h-[74px] items-center justify-between border-b border-slate-200 bg-white px-5 py-3">
+      <header className="sticky top-0 z-30 flex h-[74px] items-center justify-between border-b border-slate-200 bg-white px-5 py-3">
         <div className="flex items-center gap-3">
           <span className="flex h-9 w-9 items-center justify-center rounded-full bg-[#dce8f9] text-sm font-semibold text-slate-700">
             {departmentPrefix}

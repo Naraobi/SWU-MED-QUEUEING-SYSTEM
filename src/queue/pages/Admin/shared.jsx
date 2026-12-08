@@ -345,7 +345,7 @@ export function StatCard({
   icon: Icon,
 }) {
   return (
-    <div className="rounded-lg border border-[#E5E7EB] bg-white px-4 py-4 shadow-sm">
+    <div className="rounded-lg border border-[#E5E7EB] bg-white px-4 py-4 shadow-sm transition-all duration-200 hover:-translate-y-1 hover:border-[#9D0A0E]/40 hover:shadow-lg">
       <div className="flex items-center justify-between">
         <p className="text-[10px] font-bold uppercase tracking-wide text-[#4B5563]">
           {label}

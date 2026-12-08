@@ -476,6 +476,31 @@ function chartGeometry(labelsLength, height, max) {
   };
 }
 
+function smoothPath(points) {
+  if (points.length === 0) return '';
+  if (points.length === 1) {
+    return `M${points[0].x.toFixed(1)},${points[0].y.toFixed(1)}`;
+  }
+
+  let d = `M${points[0].x.toFixed(1)},${points[0].y.toFixed(1)}`;
+
+  for (let i = 0; i < points.length - 1; i += 1) {
+    const p0 = points[i - 1] || points[i];
+    const p1 = points[i];
+    const p2 = points[i + 1];
+    const p3 = points[i + 2] || p2;
+
+    const cp1x = p1.x + (p2.x - p0.x) / 6;
+    const cp1y = p1.y + (p2.y - p0.y) / 6;
+    const cp2x = p2.x - (p3.x - p1.x) / 6;
+    const cp2y = p2.y - (p3.y - p1.y) / 6;
+
+    d += ` C${cp1x.toFixed(1)},${cp1y.toFixed(1)} ${cp2x.toFixed(1)},${cp2y.toFixed(1)} ${p2.x.toFixed(1)},${p2.y.toFixed(1)}`;
+  }
+
+  return d;
+}
+
 function ChartGrid({ geometry, height, labels }) {
   const { scale, innerH, x } = geometry;
 
@@ -552,11 +577,11 @@ function AreaChart({
   const { x, y, innerH } = geometry;
   const baseline = CHART.padT + innerH;
 
-  const line = values
-    .map((value, index) => `${index ? 'L' : 'M'}${x(index).toFixed(1)},${y(value).toFixed(1)}`)
-    .join(' ');
-
-  const area = `${line} L${x(values.length - 1).toFixed(1)},${baseline} L${x(0).toFixed(1)},${baseline} Z`;
+  const points = values.map((value, index) => ({ x: x(index), y: y(value) }));
+  const line = smoothPath(points);
+  const last = points[points.length - 1];
+  const first = points[0];
+  const area = `${line} L${last.x.toFixed(1)},${baseline} L${first.x.toFixed(1)},${baseline} Z`;
 
   return (
     <svg
@@ -624,9 +649,7 @@ function MultiLineChart({ series, labels, height = 230, emptyMessage }) {
       <ChartGrid geometry={geometry} height={height} labels={labels} />
 
       {visible.map((line) => {
-        const path = line.values
-          .map((value, index) => `${index ? 'L' : 'M'}${x(index).toFixed(1)},${y(value).toFixed(1)}`)
-          .join(' ');
+        const path = smoothPath(line.values.map((value, index) => ({ x: x(index), y: y(value) })));
 
         return (
           <g key={line.name}>
@@ -1078,6 +1101,49 @@ function MultiSelect({ icon: Icon, allLabel, options, selected, onChange }) {
    SMALL PIECES
 ========================================================= */
 
+
+function downloadSvg(svg, filenameBase) {
+  if (!svg) return;
+  const clone = svg.cloneNode(true);
+  clone.removeAttribute('xmlns');
+  clone.removeAttribute('xmlns:xlink');
+  clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
+  const styles = getComputedStyle(svg);
+  const accent = (styles.getPropertyValue('--swu-accent') || '#9D0A0E').trim();
+  const bg = '#FFFFFF';
+  const style = document.createElementNS('http://www.w3.org/2000/svg', 'style');
+  style.textContent = `:root{--swu-accent:${accent};--swu-surface:${bg};}
+    text{font-family:Inter,system-ui,-apple-system,sans-serif;}
+    .fill-\\[\\#9CA3AF\\]{fill:#9CA3AF;}
+    .fill-\\[\\#4B5563\\]{fill:#4B5563;}
+    .stroke-\\[\\#E5E7EB\\]{stroke:#E5E7EB;}`;
+  clone.insertBefore(style, clone.firstChild);
+  const xml = new XMLSerializer().serializeToString(clone);
+  const blob = new Blob([xml], { type: 'image/svg+xml;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `${filenameBase}.svg`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+}
+
+function PanelExportButton({ targetRef, filename, label = 'Export graph' }) {
+  return (
+    <button
+      type="button"
+      onClick={() => downloadSvg(targetRef.current, filename)}
+      className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-[#E5E7EB] bg-white text-[#4B5563] transition hover:bg-[#FBF1F1] hover:text-[#9D0A0E]"
+      aria-label={label}
+      title={label}
+    >
+      <Download size={14} />
+    </button>
+  );
+}
+
 function PanelCard({ title, subtitle, action, children, className = '' }) {
   return (
     <section
@@ -1198,7 +1264,7 @@ function QueueMonitor({ rows, hasRows, isToday, loading, error }) {
       ) : (
         <>
           <div className="grid grid-cols-2 gap-3">
-            <div className="min-w-0 rounded-lg border border-[#E5E7EB] bg-[#F8F9FA] p-3.5">
+            <div className="min-w-0 rounded-lg border border-[#E5E7EB] bg-[#F8F9FA] p-3.5 transition-all duration-200 hover:-translate-y-0.5 hover:border-[#9D0A0E]/30 hover:bg-white hover:shadow-sm">
               <div className="flex items-start justify-between gap-2">
                 <p className="min-w-0 text-[10px] font-semibold uppercase leading-tight tracking-wide text-[#4B5563]">
                   {t('sa.dash.monitor.served')}
@@ -1220,7 +1286,7 @@ function QueueMonitor({ rows, hasRows, isToday, loading, error }) {
               )}
             </div>
 
-            <div className="min-w-0 rounded-lg border border-[#E5E7EB] bg-[#F8F9FA] p-3.5">
+            <div className="min-w-0 rounded-lg border border-[#E5E7EB] bg-[#F8F9FA] p-3.5 transition-all duration-200 hover:-translate-y-0.5 hover:border-[#9D0A0E]/30 hover:bg-white hover:shadow-sm">
               <div className="flex items-start justify-between gap-2">
                 <p className="min-w-0 text-[10px] font-semibold uppercase leading-tight tracking-wide text-[#4B5563]">
                   {t('sa.dash.monitor.skipped')}
@@ -2070,6 +2136,9 @@ export default function Dashboard() {
 
   const staffMax = Math.max(...staffList.map((person) => person.served), 1);
 
+  const servedChartRef = useRef(null);
+  const distributionChartRef = useRef(null);
+
   /* ---------- insights ---------- */
 
   const insights = useMemo(
@@ -2414,20 +2483,24 @@ export default function Dashboard() {
           title={t('sa.dash.over.title')}
           subtitle={t(subtitleKey)}
           action={
-            peakValue > 0 ? (
-              <Badge tone="accent">
-                {t('sa.dash.over.peak', {
-                  when: buckets.titles[peakIndex],
-                  n: peakValue,
-                })}
-              </Badge>
-            ) : null
+            <div className="flex items-center gap-2">
+              {peakValue > 0 ? (
+                <Badge tone="accent">
+                  {t('sa.dash.over.peak', {
+                    when: buckets.titles[peakIndex],
+                    n: peakValue,
+                  })}
+                </Badge>
+              ) : null}
+              <PanelExportButton targetRef={servedChartRef} filename={`served-queues-over-time-${formatDate(appliedRange.start)}`} />
+            </div>
           }
         >
           {!hasRows ? (
             <PanelState loading={loading} error={error} />
           ) : (
             <>
+              <div ref={servedChartRef} className="rounded-lg bg-white">
               <AreaChart
                 values={servedPerBucket}
                 labels={buckets.labels}
@@ -2435,6 +2508,7 @@ export default function Dashboard() {
                 name={t('sa.dash.over.title')}
                 emptyMessage={t('sa.dash.over.empty')}
               />
+              </div>
 
               <div className="mt-3 flex flex-wrap items-center justify-center gap-x-6 gap-y-1 border-t border-[#E5E7EB] pt-3 text-xs font-medium text-[#4B5563]">
                 <span className="inline-flex items-center gap-1.5">
@@ -2461,34 +2535,39 @@ export default function Dashboard() {
           title={t('sa.dash.dist.title')}
           subtitle={t('sa.dash.dist.subtitle')}
           action={
-            distribution.series.length > 0 ? (
-              <div className="flex max-w-[60%] flex-wrap items-center justify-end gap-x-3 gap-y-1">
-                {distribution.series.map((line) => (
-                  <span
-                    key={line.name}
-                    className="inline-flex items-center gap-1.5 text-xs text-[#4B5563]"
-                  >
+            <div className="flex items-center gap-2">
+              {distribution.series.length > 0 ? (
+                <div className="hidden sm:flex max-w-[60%] flex-wrap items-center justify-end gap-x-3 gap-y-1">
+                  {distribution.series.map((line) => (
                     <span
-                      aria-hidden="true"
-                      className="h-2.5 w-2.5 rounded-full"
-                      style={{ backgroundColor: line.color }}
-                    />
-                    {line.name}
-                  </span>
-                ))}
-              </div>
-            ) : null
+                      key={line.name}
+                      className="inline-flex items-center gap-1.5 text-xs text-[#4B5563]"
+                    >
+                      <span
+                        aria-hidden="true"
+                        className="h-2.5 w-2.5 rounded-full"
+                        style={{ backgroundColor: line.color }}
+                      />
+                      {line.name}
+                    </span>
+                  ))}
+                </div>
+              ) : null}
+              <PanelExportButton targetRef={distributionChartRef} filename={`queue-status-distribution-${formatDate(appliedRange.start)}`} />
+            </div>
           }
         >
           {!hasRows ? (
             <PanelState loading={loading} error={error} />
           ) : (
             <>
+              <div ref={distributionChartRef} className="rounded-lg bg-white">
               <MultiLineChart
                 series={distribution.series}
                 labels={distribution.labels}
                 emptyMessage={t('sa.dash.dist.empty')}
               />
+              </div>
 
               {distribution.series.length > 0 && (
                 <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-[#E5E7EB] pt-3">

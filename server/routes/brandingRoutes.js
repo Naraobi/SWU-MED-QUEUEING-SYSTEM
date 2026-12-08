@@ -11,6 +11,8 @@ const router = express.Router();
 const BRANDING_DOC = "system/branding";
 const DEFAULTS = {
   systemName: "SWUMed Queuing System",
+  systemDescription:
+    "Smart Queueing & Workstation Management System designed to optimize patient routing, terminal efficiency, and department queues across clinical divisions.",
   logo: null,
   loginBackground: null,
   accent: "#9D0A0E",
@@ -187,6 +189,9 @@ router.put("/", authenticateRequest, authorizeRoles("superadmin"), async (req, r
   const systemName =
     String(req.body?.systemName || "").trim().slice(0, 120) ||
     DEFAULTS.systemName;
+  const systemDescription =
+    String(req.body?.systemDescription || "").trim().slice(0, 280) ||
+    DEFAULTS.systemDescription;
   const logo = req.body?.logo || null;
   const loginBackground = req.body?.loginBackground || null;
   const accent = /^#[0-9a-f]{6}$/i.test(req.body?.accent || "")
@@ -225,6 +230,7 @@ router.put("/", authenticateRequest, authorizeRoles("superadmin"), async (req, r
   try {
     const data = {
       systemName,
+      systemDescription,
       logo,
       loginBackground,
       accent,

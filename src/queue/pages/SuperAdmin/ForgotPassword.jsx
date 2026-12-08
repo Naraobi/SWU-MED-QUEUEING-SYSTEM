@@ -53,7 +53,7 @@ function RecoveryShell({ children }) {
     >
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute inset-0 bg-[#6B1119]/45"
+        className="pointer-events-none absolute inset-0" style={{ backgroundColor: 'color-mix(in srgb, var(--swu-accent) 45%, #2a0a0a)' }}
       />
 
       <div className="swu-pop relative z-10 w-full max-w-sm overflow-hidden rounded-2xl bg-white shadow-2xl">

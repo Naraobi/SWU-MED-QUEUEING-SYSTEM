@@ -112,7 +112,7 @@ function StatusChip({ status }) {
 
 function StatCard({ label, value, caption, icon: Icon }) {
   return (
-    <div className="swu-card rounded-xl border border-[#E5E7EB] bg-white p-4 shadow-sm">
+    <div className="swu-card rounded-xl border border-[#E5E7EB] bg-white p-4 shadow-sm transition-all duration-200 hover:-translate-y-1 hover:border-[#9D0A0E]/30 hover:shadow-md">
       <div className="flex items-start justify-between">
         <p className="text-xs font-bold uppercase tracking-wide text-[#4B5563]">{label}</p>
         <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-[#FBF1F1] text-[#9D0A0E]">
@@ -127,9 +127,9 @@ function StatCard({ label, value, caption, icon: Icon }) {
 
 function MiniStat({ label, value }) {
   return (
-    <div className="rounded-lg border border-[#E5E7EB] bg-white px-4 py-3">
-      <p className="text-xs text-[#4B5563]">{label}</p>
-      <p className="mt-1 text-lg font-bold text-[#1F2937]">{value}</p>
+    <div className="rounded-lg border border-[#E5E7EB] bg-white px-4 py-3 transition-all duration-200 hover:-translate-y-0.5 hover:border-[#9D0A0E]/30 hover:shadow-sm">
+      <p className="text-xs font-bold uppercase tracking-wide text-[#4B5563]">{label}</p>
+      <p className="mt-1 text-2xl font-bold text-[#1F2937]">{value}</p>
     </div>
   );
 }

@@ -761,6 +761,8 @@ export default function Settings() {
     setLoginBackground,
     systemName,
     setSystemName,
+    systemDescription,
+    setSystemDescription,
     clockFormat,
     setClockFormat,
     isDirty,
@@ -1040,6 +1042,34 @@ export default function Settings() {
           />
 
           <Hint>{t('sa.settings.systemNameHint')}</Hint>
+        </div>
+
+        {/* SYSTEM DESCRIPTION */}
+
+        <div className="mt-6">
+          <div className="mb-2 flex items-center justify-between gap-3">
+            <FieldLabel className="mb-0">{t('sa.settings.systemDescription')}</FieldLabel>
+            <button
+              type="button"
+              onClick={() => setSystemDescription('Smart Queueing & Workstation Management System designed to optimize patient routing, terminal efficiency, and department queues across clinical divisions.')}
+              disabled={systemDescription === 'Smart Queueing & Workstation Management System designed to optimize patient routing, terminal efficiency, and department queues across clinical divisions.'}
+              className="text-xs font-semibold text-[#4B5563] transition hover:text-[#9D0A0E] disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              Use Default
+            </button>
+          </div>
+
+          <textarea
+            id="system-description"
+            value={systemDescription}
+            onChange={(e) =>
+              setSystemDescription(e.target.value)
+            }
+            rows={3}
+            className="w-full resize-y rounded-lg border border-[#E5E7EB] bg-white px-3 py-2.5 text-sm text-[#1F2937] transition focus:border-[#9D0A0E] focus:outline-none focus:ring-2 focus:ring-[#9D0A0E]/20"
+          />
+
+          <Hint>{t('sa.settings.systemDescriptionHint')}</Hint>
         </div>
 
         {/* SYSTEM LOGO */}

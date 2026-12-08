@@ -21,6 +21,7 @@ import {
   publishPatientBranding,
   uploadBrandingImage,
   usePatientBranding,
+  DEFAULT_SYSTEM_DESCRIPTION,
 } from '../../services/patientBranding';
 
 // =====================================================
@@ -43,6 +44,7 @@ const ACCENT_KEY = 'swumed_superadmin_accent';
 const LOGO_KEY = 'swumed_superadmin_logo';
 const LOGIN_BACKGROUND_KEY = 'swumed_superadmin_login_background';
 const SYSTEM_NAME_KEY = 'swumed_superadmin_system_name';
+const SYSTEM_DESCRIPTION_KEY = 'swumed_superadmin_system_description';
 const CLOCK_FORMAT_KEY = 'swumed_superadmin_clock_format';
 
 export const DEFAULT_SYSTEM_NAME = 'SWUMed Queuing System';
@@ -82,6 +84,7 @@ function loadSaved() {
     logoUrl: readKey(LOGO_KEY) || getLogo() || '',
     loginBackground: readKey(LOGIN_BACKGROUND_KEY) || '',
     systemName: readKey(SYSTEM_NAME_KEY) || DEFAULT_SYSTEM_NAME,
+    systemDescription: readKey(SYSTEM_DESCRIPTION_KEY) || DEFAULT_SYSTEM_DESCRIPTION,
     clockFormat: readKey(CLOCK_FORMAT_KEY) || DEFAULT_CLOCK_FORMAT,
   };
 }
@@ -110,6 +113,7 @@ export function SuperAdminAppearanceProvider({ children }) {
         logoUrl: branding.logo || '',
         loginBackground: branding.loginBackground || '',
         systemName: branding.systemName,
+        systemDescription: branding.systemDescription || DEFAULT_SYSTEM_DESCRIPTION,
       }));
       setDraft((current) => ({
         ...current,
@@ -117,6 +121,7 @@ export function SuperAdminAppearanceProvider({ children }) {
         logoUrl: branding.logo || '',
         loginBackground: branding.loginBackground || '',
         systemName: branding.systemName,
+        systemDescription: branding.systemDescription || DEFAULT_SYSTEM_DESCRIPTION,
       }));
     }).catch(() => {});
   }, []);
@@ -169,6 +174,7 @@ export function SuperAdminAppearanceProvider({ children }) {
     [setField]
   );
   const setSystemName = useCallback((value) => setField('systemName', value), [setField]);
+  const setSystemDescription = useCallback((value) => setField('systemDescription', value), [setField]);
   const setClockFormat = useCallback((value) => setField('clockFormat', value), [setField]);
 
   const isDirty =
@@ -177,6 +183,7 @@ export function SuperAdminAppearanceProvider({ children }) {
     draft.logoUrl !== saved.logoUrl ||
     draft.loginBackground !== saved.loginBackground ||
     draft.systemName !== saved.systemName ||
+    draft.systemDescription !== saved.systemDescription ||
     draft.clockFormat !== saved.clockFormat;
 
   const save = useCallback(async () => {
@@ -205,6 +212,7 @@ export function SuperAdminAppearanceProvider({ children }) {
     // leaves the draft intact so the Super Admin can retry.
     await publishPatientBranding({
       systemName: draft.systemName.trim() || DEFAULT_SYSTEM_NAME,
+      systemDescription: draft.systemDescription.trim() || DEFAULT_SYSTEM_DESCRIPTION,
       logo,
       loginBackground,
       accent: draft.accent,
@@ -215,6 +223,7 @@ export function SuperAdminAppearanceProvider({ children }) {
     writeKey(LOGO_KEY, logo || '');
     writeKey(LOGIN_BACKGROUND_KEY, loginBackground || '');
     writeKey(SYSTEM_NAME_KEY, draft.systemName.trim() || DEFAULT_SYSTEM_NAME);
+    writeKey(SYSTEM_DESCRIPTION_KEY, draft.systemDescription.trim() || DEFAULT_SYSTEM_DESCRIPTION);
     writeKey(CLOCK_FORMAT_KEY, draft.clockFormat);
 
     const next = {
@@ -222,6 +231,7 @@ export function SuperAdminAppearanceProvider({ children }) {
       logoUrl: logo || '',
       loginBackground: loginBackground || '',
       systemName: draft.systemName.trim() || DEFAULT_SYSTEM_NAME,
+      systemDescription: draft.systemDescription.trim() || DEFAULT_SYSTEM_DESCRIPTION,
     };
 
     setSaved(next);
@@ -240,6 +250,7 @@ export function SuperAdminAppearanceProvider({ children }) {
       logoUrl: draft.logoUrl,
       loginBackground: draft.loginBackground,
       systemName: draft.systemName,
+      systemDescription: draft.systemDescription,
       clockFormat: draft.clockFormat,
       resolvedTheme,
       isDark: resolvedTheme === 'dark',
@@ -248,6 +259,7 @@ export function SuperAdminAppearanceProvider({ children }) {
       setLogo,
       setLoginBackground,
       setSystemName,
+      setSystemDescription,
       setClockFormat,
       isDirty,
       save,
@@ -261,6 +273,7 @@ export function SuperAdminAppearanceProvider({ children }) {
       setLogo,
       setLoginBackground,
       setSystemName,
+      setSystemDescription,
       setClockFormat,
       isDirty,
       save,

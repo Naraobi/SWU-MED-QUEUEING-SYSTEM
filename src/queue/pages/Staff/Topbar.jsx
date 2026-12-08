@@ -374,7 +374,7 @@ export default function Topbar({
   };
 
   return (
-    <div className="flex h-[84px] min-h-[84px] w-full items-center justify-between border-b border-slate-200 bg-white">
+    <div className="sticky top-0 z-30 flex h-[84px] min-h-[84px] w-full items-center justify-between border-b border-slate-200 bg-white">
       <div className="min-w-0 pl-[60px]">
         <h1 className="truncate text-2xl font-bold text-slate-800">
           {t('topbar.staffLabel')} · {department}

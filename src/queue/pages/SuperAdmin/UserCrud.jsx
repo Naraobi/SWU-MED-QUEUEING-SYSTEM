@@ -2777,7 +2777,7 @@ function ResetDoneModal({ open, count, onClose }) {
 
 function SummaryCard({ title, count, subtitle, icon }) {
   return (
-    <div className="flex flex-col justify-between rounded-xl border border-[#E5E7EB] bg-white p-4 shadow-sm">
+    <div className="flex flex-col justify-between rounded-xl border border-[#E5E7EB] bg-white p-4 shadow-sm transition-all duration-200 hover:-translate-y-1 hover:border-[#9D0A0E]/30 hover:shadow-md">
       <div className="flex items-center justify-between">
         <span className="text-xs font-bold uppercase tracking-wider text-[#4B5563]">
           {title}
