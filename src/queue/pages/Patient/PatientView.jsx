@@ -49,6 +49,7 @@ import {
 } from 'lucide-react';
 
 import { QRCodeSVG } from 'qrcode.react';
+import { gzip } from 'pako';
 
 import Logo from '../../components/Logo';
 import logoTransparent from '../../../assets/logo-transparent.png';
@@ -113,6 +114,67 @@ function getTrackerUrl(queueId) {
   return `${TRACKER_BASE_URL}?ticket=${encodeURIComponent(
     cleanQueueId
   )}`;
+}
+
+/* =========================================================
+   ANDROID DIRECT PRINT (Open ESC/POS Print Service intent)
+========================================================= */
+
+const IS_ANDROID = /Android/i.test(navigator.userAgent);
+
+function escapeHtml(value) {
+  return String(value ?? '').replace(/[&<>"']/g, (c) => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+  })[c]);
+}
+
+// Reuses the QR already rendered in the hidden PrintedTicketReceipt.
+function readTicketQrDataUrl() {
+  const svg = document.querySelector('#printed-ticket-qr svg');
+  if (!svg) return '';
+  const markup = new XMLSerializer().serializeToString(svg);
+  return `data:image/svg+xml;base64,${btoa(markup)}`;
+}
+
+// 58mm paper, 48mm printable; inline styles only, black on white.
+function buildTicketHtml({ kiosk, service, queueType, queueNumber }) {
+  const now = new Date();
+  const date = now.toLocaleDateString(undefined, { month: 'long', day: '2-digit', year: 'numeric' });
+  const time = now.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  const qr = readTicketQrDataUrl();
+  const queueLabel = queueType?.key === 'priority' ? 'PRIORITY' : 'REGULAR';
+  const rule = '<div style="border-top:2px dashed #000;margin:8px 0"></div>';
+
+  return `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>@page{size:58mm auto;margin:0}</style></head>`
+    + `<body style="margin:0;padding:0;background:#fff;color:#000;font-family:Arial,Helvetica,sans-serif;text-align:center">`
+    + `<div style="width:100%;max-width:48mm;margin:0 auto;padding:2mm 0">`
+    + `<div style="font-size:22px;font-weight:bold">SWUMed</div>`
+    + `<div style="font-size:15px;font-weight:bold;margin-top:4px">${escapeHtml(kiosk?.name)}</div>`
+    + (service?.name && service.name !== kiosk?.name ? `<div style="font-size:14px">${escapeHtml(service.name)}</div>` : '')
+    + rule
+    + `<div style="font-size:13px;font-weight:bold;letter-spacing:1px">QUEUE NUMBER</div>`
+    + `<div style="font-size:56px;font-weight:bold;line-height:1.1">${escapeHtml(queueNumber)}</div>`
+    + `<div style="display:inline-block;border:2px solid #000;padding:2px 10px;font-size:16px;font-weight:bold;margin-top:4px">${queueLabel}</div>`
+    + rule
+    + `<div style="font-size:14px">${escapeHtml(date)} &nbsp; ${escapeHtml(time)}</div>`
+    + (qr ? `<img src="${qr}" alt="" style="display:block;width:70%;margin:8px auto">` : '')
+    + `<div style="font-size:14px">Scan the QR code to track your queue.</div>`
+    + rule
+    + `<div style="font-size:14px">Please keep this ticket until your number is called.</div>`
+    + `</div></body></html>`;
+}
+
+function toBase64(bytes) {
+  let binary = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  }
+  return btoa(binary);
+}
+
+function buildPrintIntentUrl(html) {
+  const content = toBase64(gzip(JSON.stringify([html])));
+  return `intent://#Intent;scheme=print-intent;S.content=${content};end`;
 }
 
 /* =========================================================
@@ -1930,7 +1992,7 @@ function PrintedTicketReceipt({
           <span>{timeLabel}</span>
         </div>
 
-        <div className="my-4 flex justify-center">
+        <div id="printed-ticket-qr" className="my-4 flex justify-center">
           <QRCodeSVG
             value={getTrackerUrl(queueId)}
             size={130}
@@ -2955,6 +3017,12 @@ try {
   ======================================================= */
 
   function handlePrint() {
+    // Navigate inside the tap so Chrome allows opening the print app.
+    if (IS_ANDROID) {
+      window.location.href = buildPrintIntentUrl(
+        buildTicketHtml({ kiosk, service, queueType, queueNumber })
+      );
+    }
     goTo('printing');
   }
 
@@ -2969,7 +3037,7 @@ try {
 
     const printTimer =
       setTimeout(() => {
-        window.print();
+        if (!IS_ANDROID) window.print();
       }, 400);
 
     const advanceTimer =
