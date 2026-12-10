@@ -21,11 +21,7 @@ import {
 } from "lucide-react";
 import { auth } from "../../firebase";
 import { markPasswordChanged } from "../services/backendApi";
-
-
-
-const API_BASE =
-  import.meta.env.VITE_API_URL || "http://localhost:5000";
+import { API_BASE_URL as API_BASE } from "../services/apiBase";
 
 const CODE_LENGTH = 6;
 const RESEND_SECONDS = 45;

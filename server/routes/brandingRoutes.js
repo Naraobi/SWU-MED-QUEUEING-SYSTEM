@@ -22,6 +22,33 @@ const IMAGE_DATA_URL = /^data:image\/(png|jpeg|webp|svg\+xml);base64,/i;
 const STORAGE_URL = /^https:\/\/firebasestorage\.googleapis\.com\//i;
 const MAX_IMAGE_BYTES = 1.2 * 1024 * 1024;
 
+const SVG_DATA_URL_PREFIX = "data:image/svg+xml;base64,";
+
+// Drop repeated xmlns / xmlns:* attributes inside each <svg> tag (keep the first).
+// A duplicate makes browsers reject the file: "Attribute xmlns redefined".
+function dedupeSvgXmlns(svgText) {
+  return svgText.replace(/<svg\b[^>]*>/gi, (tag) => {
+    const seen = new Set();
+    return tag.replace(
+      /\s+(xmlns(?::[\w.-]+)?)\s*=\s*("[^"]*"|'[^']*')/gi,
+      (attribute, name) => {
+        const key = name.toLowerCase();
+        if (seen.has(key)) return "";
+        seen.add(key);
+        return attribute;
+      }
+    );
+  });
+}
+
+function cleanSvgDataUrl(value) {
+  if (typeof value !== "string" || !value.toLowerCase().startsWith(SVG_DATA_URL_PREFIX)) {
+    return value;
+  }
+  const svgText = Buffer.from(value.slice(SVG_DATA_URL_PREFIX.length), "base64").toString("utf8");
+  return SVG_DATA_URL_PREFIX + Buffer.from(dedupeSvgXmlns(svgText), "utf8").toString("base64");
+}
+
 function storageUrl(bucketName, filePath) {
   return `https://firebasestorage.googleapis.com/v0/b/${bucketName}/o/${encodeURIComponent(
     filePath
@@ -56,10 +83,10 @@ async function uploadImage(filePath, buffer, contentType) {
 router.get("/", async (_req, res) => {
   try {
     const snapshot = await db.doc(BRANDING_DOC).get();
-    res.json({
-      success: true,
-      data: snapshot.exists ? { ...DEFAULTS, ...snapshot.data() } : DEFAULTS,
-    });
+    const data = snapshot.exists ? { ...DEFAULTS, ...snapshot.data() } : { ...DEFAULTS };
+    // Repairs SVG logos stored as data URLs before the xmlns fix.
+    data.logo = cleanSvgDataUrl(data.logo);
+    res.json({ success: true, data });
   } catch (error) {
     console.error("Failed to load public branding:", error);
     res.status(500).json({ success: false, message: "Failed to load branding." });
@@ -93,6 +120,21 @@ router.get("/media/:kind", async (req, res) => {
       .bucket(match[1])
       .file(decodeURIComponent(match[2]));
     const [metadata] = await file.getMetadata();
+    const isSvg =
+      /svg/i.test(metadata.contentType || "") || /\.svg$/i.test(file.name);
+
+    if (isSvg) {
+      // Buffer and clean SVGs so logos uploaded before the xmlns fix still render.
+      const [contents] = await file.download();
+      res.set({
+        "Content-Type": "image/svg+xml; charset=utf-8",
+        "Cache-Control": "public, max-age=300",
+        // An uploaded SVG opened directly must not run scripts on this origin.
+        "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; img-src data:",
+        "X-Content-Type-Options": "nosniff",
+      });
+      return res.send(dedupeSvgXmlns(contents.toString("utf8")));
+    }
 
     res.set({
       "Content-Type": metadata.contentType || "application/octet-stream",
@@ -147,7 +189,11 @@ router.post(
       });
     }
 
-    const buffer = Buffer.from(image.slice(match[0].length), "base64");
+    let buffer = Buffer.from(image.slice(match[0].length), "base64");
+
+    if (contentType === "image/svg+xml") {
+      buffer = Buffer.from(dedupeSvgXmlns(buffer.toString("utf8")), "utf8");
+    }
 
     if (!buffer.length) {
       return res.status(400).json({ success: false, message: "That image is empty." });
@@ -192,7 +238,7 @@ router.put("/", authenticateRequest, authorizeRoles("superadmin"), async (req, r
   const systemDescription =
     String(req.body?.systemDescription || "").trim().slice(0, 280) ||
     DEFAULTS.systemDescription;
-  const logo = req.body?.logo || null;
+  const logo = cleanSvgDataUrl(req.body?.logo || null);
   const loginBackground = req.body?.loginBackground || null;
   const accent = /^#[0-9a-f]{6}$/i.test(req.body?.accent || "")
     ? req.body.accent

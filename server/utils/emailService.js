@@ -20,6 +20,28 @@ const transporter = nodemailer.createTransport({
 // section — the heading, footer, fonts, and colors all come
 // from here.
 
+// Base URL of the web app, used for every link in an email.
+// FRONTEND_URL wins; otherwise the first CORS_ORIGINS entry; otherwise local dev.
+let frontendUrlWarned = false;
+
+function getFrontendUrl() {
+  const configured = String(process.env.FRONTEND_URL || "").trim();
+  const firstCorsOrigin = String(process.env.CORS_ORIGINS || "")
+    .split(",")
+    .map((origin) => origin.trim())
+    .find(Boolean);
+  const url = configured || firstCorsOrigin || "http://localhost:5173";
+
+  if (!configured && !frontendUrlWarned) {
+    frontendUrlWarned = true;
+    console.warn(
+      `FRONTEND_URL is not set; email links will use ${url}. Set FRONTEND_URL in server/.env.`
+    );
+  }
+
+  return url.replace(/\/+$/, "");
+}
+
 const BRAND_ACCENT = "#9D0A0E";
 const TEXT_COLOR = "#333";
 
@@ -111,7 +133,7 @@ async function sendTemporaryPasswordEmail(
   firstName,
   temporaryPassword
 ) {
-  const loginUrl = "https://swumedqs.swucite.tech/superadmin/login";
+  const loginUrl = `${getFrontendUrl()}/superadmin/login`;
 
   const mailOptions = {
     from: `"SWU Med Queue System" <${process.env.EMAIL_USER}>`,

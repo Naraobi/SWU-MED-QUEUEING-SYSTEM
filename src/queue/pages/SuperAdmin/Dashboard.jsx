@@ -9,6 +9,7 @@ import SecurityPinModal, { readPinIsSet } from '../../components/SecurityPinModa
 import { auth } from '../../../firebase';
 import { useLanguage, getLanguageCode } from '../../services/language';
 import { buildXlsxBlob, downloadBlob } from '../Admin/reportExport';
+import { API_BASE_URL } from '../../services/apiBase';
 
 import {
   Building2,
@@ -1105,9 +1106,10 @@ function MultiSelect({ icon: Icon, allLabel, options, selected, onChange }) {
 function downloadSvg(svg, filenameBase) {
   if (!svg) return;
   const clone = svg.cloneNode(true);
+  // Don't set xmlns by hand: XMLSerializer already declares the SVG namespace,
+  // and a manual attribute makes a second one ("Attribute xmlns redefined").
   clone.removeAttribute('xmlns');
   clone.removeAttribute('xmlns:xlink');
-  clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
   const styles = getComputedStyle(svg);
   const accent = (styles.getPropertyValue('--swu-accent') || '#9D0A0E').trim();
   const bg = '#FFFFFF';
@@ -1790,7 +1792,7 @@ export default function Dashboard() {
       const token = await user.getIdToken();
 
       const departmentResponse = await fetch(
-        `${import.meta.env.VITE_API_URL || 'https://lightsteelblue-mandrill-330485.hostingersite.com'}/api/departments`,
+        `${API_BASE_URL}/api/departments`,
         {
           method: 'GET',
           headers: {

@@ -20,7 +20,7 @@ import LoginBG1 from '../../../assets/LoginBG1.jpg';
 import Footer from '../../components/Footer';
 import Logo from '../../components/Logo';
 import useResolvedImage from '../../hooks/useResolvedImage';
-import { brandingMediaUrl } from '../../services/apiBase';
+import { API_BASE_URL, brandingMediaUrl } from '../../services/apiBase';
 import { usePatientBranding } from '../../services/patientBranding';
 
 /*
@@ -241,7 +241,7 @@ const codeInputRefs = useRef([]);
        */
 
       const response = await fetch(
-        `${import.meta.env.VITE_API_URL || 'http://localhost:5000'}/api/auth/forgot-password/send-code`,
+        `${API_BASE_URL}/api/auth/forgot-password/send-code`,
         {
           method: 'POST',
           headers: {
@@ -290,7 +290,7 @@ const codeInputRefs = useRef([]);
 
     try {
       const response = await fetch(
-        `${import.meta.env.VITE_API_URL || 'http://localhost:5000'}/api/auth/forgot-password/verify-code`,
+        `${API_BASE_URL}/api/auth/forgot-password/verify-code`,
         {
           method: 'POST',
           headers: {
@@ -348,7 +348,7 @@ const codeInputRefs = useRef([]);
 
     try {
       const response = await fetch(
-        `${import.meta.env.VITE_API_URL || 'http://localhost:5000'}/api/auth/forgot-password/send-code`,
+        `${API_BASE_URL}/api/auth/forgot-password/send-code`,
         {
           method: 'POST',
           headers: {
@@ -707,7 +707,7 @@ export function ResetPassword() {
 
     try {
       const response = await fetch(
-        `${import.meta.env.VITE_API_URL || 'http://localhost:5000'}/api/auth/forgot-password/reset-password`,
+        `${API_BASE_URL}/api/auth/forgot-password/reset-password`,
         {
           method: 'POST',
           headers: {

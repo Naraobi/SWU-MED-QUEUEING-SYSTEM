@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 
 import { useLanguage } from '../../services/language';
+import { API_URL as API_BASE } from '../../services/apiBase';
 
 /*
  * =============================================================================
@@ -45,8 +46,6 @@ import { useLanguage } from '../../services/language';
  * rather than pretending to hold files it cannot keep.
  * =============================================================================
  */
-
-const API_BASE = `${import.meta.env.VITE_API_URL || 'http://localhost:5000'}/api`;
 
 const MAX_BYTES = 100 * 1024 * 1024;
 const ACCEPTED = ['video/mp4', 'video/quicktime', 'video/x-m4v'];

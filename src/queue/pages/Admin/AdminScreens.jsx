@@ -67,6 +67,7 @@
   } from '../../services/backendApi';
 
   import { fetchNotifications, fetchQueueState } from '../../services/api';
+  import { API_BASE_URL as CHANGE_PASSWORD_API_BASE } from '../../services/apiBase';
 
   import { DateRangePicker, StatCard } from './shared';
 
@@ -3278,9 +3279,6 @@
       </div>
     );
   }
-
-  const CHANGE_PASSWORD_API_BASE =
-    import.meta.env.VITE_API_URL || 'http://localhost:5000';
 
   const CHANGE_PASSWORD_RULES = [
     {

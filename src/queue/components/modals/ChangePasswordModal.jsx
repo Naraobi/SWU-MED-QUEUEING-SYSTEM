@@ -13,13 +13,12 @@ import {
   ShieldCheck,
   X,
 } from 'lucide-react';
+import { API_BASE_URL as CHANGE_PASSWORD_API_BASE } from '../../services/apiBase';
 
 // Email + OTP + reset-token change-password flow shared by every role's
 // Settings page. The backend identifies the account purely by email
 // (see server/services/passwordResetService.js), so this modal has no
 // idea whether it's being opened from Admin or Staff settings.
-const CHANGE_PASSWORD_API_BASE =
-  import.meta.env.VITE_API_URL || 'http://localhost:5000';
 
 const CHANGE_PASSWORD_RULES = [
   {

@@ -34,17 +34,10 @@ import {
 
 import { db } from '../../../firebase';
 import { getUsers } from '../../services/backendApi';
+import { API_URL as API_BASE_URL } from '../../services/apiBase';
 import AddRoleModal, {
   scopePermissions,
 } from '../../components/modals/AddRoleModal';
-
-// =========================================================
-// NODE.JS API
-// =========================================================
-
-const API_BASE_URL = `${
-  import.meta.env.VITE_API_URL || 'http://localhost:5000'
-}/api`;
 
 // =========================================================
 // DEFAULT ROLE DESCRIPTIONS
