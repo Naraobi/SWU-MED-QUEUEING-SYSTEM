@@ -14,6 +14,7 @@
     */
 
     const FORCE_FIREBASE_OFFLINE = false;
+    const DEFAULT_EST_TIME_MINUTES = 5;
 
     /*
     |--------------------------------------------------------------------------
@@ -315,10 +316,15 @@
         classification,
         location,
         prefix,
-        est_time,
         kiosk_id,
         status,
       } = department;
+
+      // Default estimated transaction time: 5 minutes when none is given.
+      const est_time =
+        Number(department.est_time) > 0
+          ? Number(department.est_time)
+          : DEFAULT_EST_TIME_MINUTES;
 
       /*
       |--------------------------------------------------------------------------

@@ -54,6 +54,7 @@ import Logo from '../../components/Logo';
 import logoTransparent from '../../../assets/logo-transparent.png';
 import { THEME } from '../../theme/colors';
 import { usePatientBranding } from '../../services/patientBranding';
+import { formatWait, readWaitSeconds } from '../../utils/formatWait';
 const TransitionContext = createContext({ leaving: false });
 
 const EXIT_MS = 140;
@@ -302,12 +303,20 @@ function getEstimatedWaitMinutes({
   );
 }
 
-// The backend's estimate (waitTimeEstimator.js) when it sent one; null otherwise.
-function readServerEstimate(waitingData) {
-  const minutes = Number(waitingData?.estimated_wait_minutes);
-  return waitingData?.estimated_wait_minutes != null && Number.isFinite(minutes)
-    ? Math.max(0, Math.round(minutes))
-    : null;
+// A waiting ticket never shows less than this (same as the backend).
+const MIN_WAIT_SECONDS = 30;
+
+// The backend's estimate in seconds (waitTimeEstimator.js), or null if it sent none.
+function readServerSeconds(waitingData) {
+  return readWaitSeconds(
+    waitingData?.estimated_wait_seconds,
+    waitingData?.estimated_wait_minutes
+  );
+}
+
+// Seconds to display for a service object, whichever field it carries.
+function serviceWaitSeconds(service) {
+  return service?.estSeconds ?? Math.max(MIN_WAIT_SECONDS, (Number(service?.estMin) || 0) * 60);
 }
 
 function withEstimatedWait(service, waiting) {
@@ -320,20 +329,25 @@ function withEstimatedWait(service, waiting) {
     Number(waiting) || 0
   );
 
+  const estMin = getEstimatedWaitMinutes({
+    waiting: nextWaiting,
+    averageServiceMinutes:
+      service.averageServiceMinutes,
+    activeCounters:
+      service.activeCounters,
+    fallbackMinutes:
+      service.serviceMinutes,
+  });
+
   return {
     ...service,
 
     waiting: nextWaiting,
 
-    estMin: getEstimatedWaitMinutes({
-      waiting: nextWaiting,
-      averageServiceMinutes:
-        service.averageServiceMinutes,
-      activeCounters:
-        service.activeCounters,
-      fallbackMinutes:
-        service.serviceMinutes,
-    }),
+    estMin,
+
+    // Client-side fallback, only used when the server sent no estimate.
+    estSeconds: Math.max(MIN_WAIT_SECONDS, estMin * 60),
   };
 }
 
@@ -1391,7 +1405,8 @@ function ConfirmScreen({
   queueType,
   kiosk,
   service,
-  waitingAhead,
+  // { seconds, peopleAhead } fetched when this screen opened; null while loading.
+  estimate,
   isGenerating,
   onBack,
   onConfirm,
@@ -1485,7 +1500,7 @@ function ConfirmScreen({
 
             <p className="mt-1 flex items-baseline justify-center gap-1">
               <span className="text-xl font-bold text-slate-900">
-                {waitingAhead}
+                {estimate ? estimate.peopleAhead : '…'}
               </span>
               <span className="text-xs font-semibold text-[#9D0A0E]">
                 people ahead
@@ -1493,17 +1508,14 @@ function ConfirmScreen({
             </p>
           </div>
 
-          <div>
+          <div aria-live="polite">
             <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">
               Estimated Wait
             </p>
 
             <p className="mt-1 flex items-baseline justify-center gap-1">
               <span className="text-xl font-bold text-slate-900">
-                ~{service?.estMin ?? 0}
-              </span>
-              <span className="text-xs font-semibold text-[#9D0A0E]">
-                min
+                {estimate ? formatWait(estimate.seconds) : '…'}
               </span>
             </p>
           </div>
@@ -1632,8 +1644,7 @@ function TicketScreen({
                 </p>
 
                 <p className="text-sm font-semibold text-slate-700">
-                  ~{service?.estMin ?? 0}{' '}
-                  minutes
+                  {formatWait(serviceWaitSeconds(service))}
                 </p>
               </div>
             </div>
@@ -1907,7 +1918,7 @@ function PrintedTicketReceipt({
             </span>
 
             <span className="font-semibold text-slate-800">
-              {service?.estMin ?? 0} minutes
+              {formatWait(serviceWaitSeconds(service))}
             </span>
           </div>
         </div>
@@ -2016,6 +2027,64 @@ export default function PatientView({
 
   const [queueId, setQueueId] =
     useState('');
+
+  /*
+    The confirm screen's ESTIMATED WAIT is fetched fresh every time it
+    opens, never reused from the department list, so a changed est_time
+    or a queue that moved shows up immediately.
+  */
+  const [confirmEstimate, setConfirmEstimate] =
+    useState(null);
+
+  const confirmDepartmentId =
+    step === 'confirm' ? service?.department_id : null;
+
+  const confirmIsPriority =
+    queueType?.key === 'priority';
+
+  // Offline fallback: what the department list showed.
+  const confirmFallbackSeconds =
+    serviceWaitSeconds(service);
+
+  const confirmFallbackAhead =
+    Number(service?.waiting) || 0;
+
+  useEffect(() => {
+    if (!confirmDepartmentId) {
+      return undefined;
+    }
+
+    let cancelled = false;
+
+    getWaitingCount(confirmDepartmentId, undefined, {
+      priority: confirmIsPriority,
+    })
+      .then((data) => {
+        if (cancelled) return;
+        const seconds = readServerSeconds(data);
+        setConfirmEstimate({
+          seconds: seconds ?? MIN_WAIT_SECONDS,
+          peopleAhead: Math.max(0, Number(data?.people_ahead ?? data?.waiting_count) || 0),
+        });
+      })
+      .catch((error) => {
+        if (cancelled) return;
+        console.warn('Unable to refresh the estimated wait:', error);
+        setConfirmEstimate({
+          seconds: confirmFallbackSeconds,
+          peopleAhead: confirmFallbackAhead,
+        });
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    confirmDepartmentId,
+    confirmIsPriority,
+    confirmFallbackSeconds,
+    confirmFallbackAhead,
+  ]);
 
   useEffect(() => {
     getOfflineData('patient:active-ticket').then((ticket) => {
@@ -2420,7 +2489,7 @@ export default function PatientView({
                     ) || 0;
 
                   serverEstimate =
-                    readServerEstimate(waitingData);
+                    readServerSeconds(waitingData);
                 } catch (error) {
                   console.warn(
                     `Unable to get waiting count for ${department.name}:`,
@@ -2449,9 +2518,13 @@ export default function PatientView({
 
                 waiting,
 
+                // Seconds from the server; minute fallback computed locally when offline.
+                estSeconds: serverEstimate ?? undefined,
+
                 estMin:
-                  serverEstimate ??
-                  getEstimatedWaitMinutes({
+                  serverEstimate !== null
+                    ? Math.ceil(serverEstimate / 60)
+                    : getEstimatedWaitMinutes({
                     waiting,
                     averageServiceMinutes,
                     activeCounters,
@@ -2833,8 +2906,8 @@ try {
                 ) - 1
               );
 
-        const serverEstimate =
-          result.pending_sync ? null : readServerEstimate(waitingData);
+        const serverSeconds =
+          result.pending_sync ? null : readServerSeconds(waitingData);
 
         setService(
           (current) => {
@@ -2843,8 +2916,12 @@ try {
               latestWaiting
             );
 
-            return next && serverEstimate !== null
-              ? { ...next, estMin: serverEstimate }
+            return next && serverSeconds !== null
+              ? {
+                  ...next,
+                  estSeconds: serverSeconds,
+                  estMin: Math.ceil(serverSeconds / 60),
+                }
               : next;
           }
         );
@@ -3116,6 +3193,8 @@ onContinue={async () => {
             setService(
               department
             );
+            // Show "…" until the fresh estimate arrives; never the old one.
+            setConfirmEstimate(null);
             goTo('confirm');
           }}
           onBack={() =>
@@ -3147,10 +3226,7 @@ onContinue={async () => {
           }
           kiosk={kiosk}
           service={service}
-          waitingAhead={
-            service?.waiting ??
-            0
-          }
+          estimate={confirmEstimate}
           isGenerating={
             isGenerating
           }

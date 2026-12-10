@@ -1570,7 +1570,7 @@ avg_wait:
   est_time:
     Number(
       department.est_time
-    ) || 15,
+    ) || 5,
 
   status:
     normalizedStatus,
@@ -1954,7 +1954,7 @@ if (duplicate) {
           '',
 
         est_time:
-          15,
+          5,
       };
 
       console.log(

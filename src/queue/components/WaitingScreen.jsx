@@ -7,281 +7,45 @@ import {
   RefreshCw,
 } from 'lucide-react'
 import TrackerShell from './TrackerShell.jsx'
+import { formatWait, readWaitSeconds } from '../utils/formatWait'
+
+// Same floor as the backend: a waiting ticket never shows less than this.
+const MIN_WAIT_SECONDS = 30
 
 export default function WaitingScreen({ ticket }) {
   /*
    * ============================================================
-   * REFRESH-SAFE ESTIMATED WAIT
+   * ESTIMATED WAIT COUNTDOWN
    * ============================================================
    *
-   * Instead of storing only "remaining seconds", we store the
-   * actual target time when the estimated wait should reach 0.
-   *
-   * Example:
-   *
-   * Estimated wait = 10 minutes
-   *
-   * targetTime = current time + 10 minutes
-   *
-   * If the patient refreshes after 2 minutes:
-   *
-   * targetTime - current time = 8 minutes remaining
-   *
-   * Therefore the countdown does NOT restart from 10 minutes.
+   * The server's estimate (estimatedWaitSeconds) is live, so each poll
+   * simply replaces it. Between polls the display counts down once a
+   * second from the moment that poll arrived (ticket.receivedAt), then
+   * the next poll corrects it.
    */
 
-  const ticketId =
-    ticket.queueId ||
-    ticket.queue_id ||
-    ticket.id ||
-    null
+  const [now, setNow] = useState(() => Date.now())
 
-  const storageKey = ticketId
-    ? `swumed_tracker_eta_${ticketId}`
-    : null
-
-  const [remainingSeconds, setRemainingSeconds] = useState(0)
-
-  /*
-   * Initialize the ETA only when we don't already have one
-   * stored for this ticket.
-   *
-   * This prevents backend polling from resetting the countdown.
-   */
-useEffect(() => {
-  if (!storageKey) {
-    const minutes =
-      Number(ticket.estimatedWaitMinutes) || 0
-
-    const seconds = Math.max(
-      0,
-      Math.round(minutes * 60)
-    )
-
-    setRemainingSeconds(seconds)
-    return
-  }
-
-  const activeStatus = String(
-    ticket.status || ''
-  ).toLowerCase()
-
-  /*
-   * Once the patient is called/serving/completed/skipped,
-   * remove the waiting ETA.
-   */
-  if (
-    activeStatus === 'called' ||
-    activeStatus === 'serving' ||
-    activeStatus === 'completed' ||
-    activeStatus === 'skipped'
-  ) {
-    localStorage.removeItem(storageKey)
-    setRemainingSeconds(0)
-    return
-  }
-
-  try {
-    const backendMinutes =
-      Number(ticket.estimatedWaitMinutes) || 0
-
-    const backendSeconds = Math.max(
-      0,
-      Math.round(backendMinutes * 60)
-    )
-
-    const storedTarget =
-      localStorage.getItem(storageKey)
-
-    /*
-     * ========================================================
-     * FIRST LOAD / REFRESH
-     * ========================================================
-     *
-     * If an ETA already exists, preserve it so refreshing the
-     * page does NOT restart the countdown.
-     */
-    if (storedTarget) {
-      const targetTime = Number(storedTarget)
-
-      if (
-        Number.isFinite(targetTime) &&
-        targetTime > 0
-      ) {
-        const secondsLeft = Math.max(
-          0,
-          Math.ceil(
-            (targetTime - Date.now()) / 1000
-          )
-        )
-
-        /*
-         * ====================================================
-         * IMPORTANT:
-         *
-         * If the backend's current estimate has changed
-         * because people ahead changed, update the target.
-         * ====================================================
-         */
-        const currentRemainingMinutes =
-          secondsLeft / 60
-
-        const difference =
-          Math.abs(
-            currentRemainingMinutes -
-              backendMinutes
-          )
-
-        /*
-         * Only adjust when the backend estimate has
-         * materially changed.
-         *
-         * Small differences caused by the countdown itself
-         * are ignored.
-         */
-        if (difference >= 0.25) {
-          const newTargetTime =
-            Date.now() +
-            backendSeconds * 1000
-
-          localStorage.setItem(
-            storageKey,
-            String(newTargetTime)
-          )
-
-          setRemainingSeconds(
-            backendSeconds
-          )
-
-          return
-        }
-
-        /*
-         * Backend estimate has not materially changed.
-         * Keep the existing countdown.
-         */
-        setRemainingSeconds(secondsLeft)
-        return
-      }
-    }
-
-    /*
-     * ========================================================
-     * NO EXISTING ETA
-     * ========================================================
-     */
-
-    const targetTime =
-      Date.now() +
-      backendSeconds * 1000
-
-    localStorage.setItem(
-      storageKey,
-      String(targetTime)
-    )
-
-    setRemainingSeconds(
-      backendSeconds
-    )
-  } catch (error) {
-    console.warn(
-      'Unable to save tracker ETA:',
-      error
-    )
-
-    const minutes =
-      Number(ticket.estimatedWaitMinutes) || 0
-
-    const seconds = Math.max(
-      0,
-      Math.round(minutes * 60)
-    )
-
-    setRemainingSeconds(seconds)
-  }
-}, [
-  storageKey,
-  ticket.estimatedWaitMinutes,
-  ticket.peopleAhead,
-  ticket.status,
-])
-  /*
-   * ============================================================
-   * COUNTDOWN
-   * ============================================================
-   *
-   * Every second we calculate the remaining time from the
-   * stored absolute target time.
-   *
-   * This is more reliable than simply subtracting 1 every
-   * second because browser tabs can pause/throttle timers.
-   */
   useEffect(() => {
-    const updateCountdown = () => {
-      if (!storageKey) {
-        setRemainingSeconds((previous) => {
-          if (previous <= 0) {
-            return 0
-          }
-
-          return previous - 1
-        })
-
-        return
-      }
-
-      try {
-        const storedTarget =
-          localStorage.getItem(storageKey)
-
-        if (!storedTarget) {
-          setRemainingSeconds(0)
-          return
-        }
-
-        const targetTime = Number(storedTarget)
-
-        if (!Number.isFinite(targetTime)) {
-          setRemainingSeconds(0)
-          return
-        }
-
-        const secondsLeft = Math.max(
-          0,
-          Math.ceil(
-            (targetTime - Date.now()) / 1000
-          )
-        )
-
-        setRemainingSeconds(secondsLeft)
-
-        /*
-         * Once the countdown reaches zero, remove the stored
-         * target so it does not remain indefinitely.
-         */
-        if (secondsLeft <= 0) {
-          localStorage.removeItem(storageKey)
-        }
-      } catch (error) {
-        console.warn(
-          'Unable to read tracker ETA:',
-          error
-        )
-      }
-    }
-
-    /*
-     * Run immediately instead of waiting one second.
-     */
-    updateCountdown()
-
-    const timer = setInterval(
-      updateCountdown,
-      1000
-    )
-
+    const timer = setInterval(() => setNow(Date.now()), 1000)
     return () => clearInterval(timer)
-  }, [storageKey])
+  }, [])
+
+  const serverSeconds =
+    readWaitSeconds(
+      ticket.estimatedWaitSeconds,
+      ticket.estimatedWaitMinutes
+    ) ?? MIN_WAIT_SECONDS
+
+  const elapsedSeconds = ticket.receivedAt
+    ? Math.max(0, Math.floor((now - ticket.receivedAt) / 1000))
+    : 0
+
+  // While still waiting, never show less than the server's 30-second floor.
+  const remainingSeconds = Math.max(
+    MIN_WAIT_SECONDS,
+    serverSeconds - elapsedSeconds
+  )
 
   /*
    * ============================================================
@@ -338,72 +102,16 @@ useEffect(() => {
 
   /*
    * ============================================================
-   * DEBUG LOGS
-   * ============================================================
-   */
-
-  console.log(
-    'WAITING SCREEN TICKET:',
-    ticket
-  )
-
-  console.log(
-    'WAITING SCREEN ESTIMATED WAIT:',
-    ticket.estimatedWaitMinutes
-  )
-
-  console.log(
-    'WAITING SCREEN CURRENT REMAINING:',
-    remainingSeconds
-  )
-
-  console.log(
-    'WAITING SCREEN AI PREDICTION:',
-    ticket.aiPrediction?.predictedWaitingTime
-  )
-
-  /*
-   * ============================================================
    * FORMAT WAIT TIME
    * ============================================================
    */
 
+  const activeStatus = String(ticket.status || '').toLowerCase()
+
   const estimatedWaitText =
-    formatWaitTime(remainingSeconds)
-
-  function formatWaitTime(totalSeconds) {
-    totalSeconds = Math.max(
-      0,
-      Math.round(
-        Number(totalSeconds) || 0
-      )
-    )
-
-    const hours = Math.floor(
-      totalSeconds / 3600
-    )
-
-    const mins = Math.floor(
-      (totalSeconds % 3600) / 60
-    )
-
-    const seconds =
-      totalSeconds % 60
-
-    if (hours > 0) {
-      return mins > 0
-        ? `${hours}h ${mins}m`
-        : `${hours}h`
-    }
-
-    if (mins > 0) {
-      return seconds > 0
-        ? `${mins}m ${seconds}s`
-        : `${mins}m`
-    }
-
-    return `${seconds}s`
-  }
+    activeStatus === 'called' || activeStatus === 'serving'
+      ? "It's your turn"
+      : formatWait(remainingSeconds)
 
   return (
     <TrackerShell
@@ -492,7 +200,7 @@ useEffect(() => {
           </p>
 
           <p className="mt-1 text-xl font-bold whitespace-nowrap text-[#1F2937]">
-            ~{estimatedWaitText}
+            {estimatedWaitText}
           </p>
         </div>
       </div>

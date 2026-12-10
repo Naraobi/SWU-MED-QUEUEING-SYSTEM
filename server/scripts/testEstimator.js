@@ -13,54 +13,64 @@ require("dotenv").config({ path: path.join(__dirname, "..", ".env") });
 const assert = require("assert");
 const pool = require("../config/mysql");
 const {
-  estimateWaitMinutes,
-  pickServiceMinutes,
+  BLEND_WEIGHT_K,
+  blendServiceMinutes,
+  estimateWaitSeconds,
+  minutesFromSeconds,
+  formatWaitSeconds,
   getDepartmentSnapshot,
   estimateForTicket,
   recalculateDepartment,
 } = require("../services/waitTimeEstimator");
 
 function checkFormula() {
-  const e = estimateWaitMinutes;
-  assert.strictEqual(e({ waitingAhead: 0, avgServiceMinutes: 5, activeStaffCount: 1 }), 0);
-  assert.strictEqual(e({ waitingAhead: 4, avgServiceMinutes: 5, activeStaffCount: 2 }), 10);
+  // --- Per-ticket wait in seconds ---
+  const w = estimateWaitSeconds;
+  assert.strictEqual(w({ waitingAhead: 4, serviceSeconds: 300, activeStaffCount: 2 }), 600);
   assert.strictEqual(
-    e({ waitingAhead: 2, avgServiceMinutes: 6, activeStaffCount: 2, servingRemainingMinutes: 4 }),
-    8
+    w({ waitingAhead: 2, serviceSeconds: 360, activeStaffCount: 2, servingRemainingSeconds: 240 }),
+    480
   );
   // No staff signed in still divides by 1, never by 0.
-  assert.strictEqual(e({ waitingAhead: 3, avgServiceMinutes: 5, activeStaffCount: 0 }), 15);
-  // Garbage in never gives NaN or a negative number.
-  assert.strictEqual(e({ waitingAhead: NaN, avgServiceMinutes: undefined, activeStaffCount: null }), 0);
-  assert.strictEqual(e({ waitingAhead: -5, avgServiceMinutes: -3, activeStaffCount: -1 }), 0);
+  assert.strictEqual(w({ waitingAhead: 3, serviceSeconds: 300, activeStaffCount: 0 }), 900);
+  // Still waiting: never under 30 s, never NaN or negative.
+  assert.strictEqual(w({ waitingAhead: 0, serviceSeconds: 300, activeStaffCount: 1 }), 30);
+  assert.strictEqual(w({ waitingAhead: NaN, serviceSeconds: undefined, activeStaffCount: null }), 30);
+  assert.strictEqual(w({ waitingAhead: -5, serviceSeconds: -3, activeStaffCount: -1 }), 30);
+  // Called/serving: 0.
+  assert.strictEqual(w({ waitingAhead: 3, serviceSeconds: 300, isWaiting: false }), 0);
 
-  // Average service time fallback chain (needs >= 3 valid visits per level).
-  const p = pickServiceMinutes;
-  assert.deepStrictEqual(
-    p({ today: { minutes: 6, count: 3 }, recent: { minutes: 9, count: 50 }, estTime: 10 }),
-    { minutes: 6, source: "today" }
+  // Old minute fields round up, so a short wait never reads 0.
+  assert.strictEqual(minutesFromSeconds(30), 1);
+  assert.strictEqual(minutesFromSeconds(0), 0);
+
+  // --- Display text ---
+  assert.strictEqual(formatWaitSeconds(45), "~45 sec");
+  assert.strictEqual(formatWaitSeconds(7 * 60), "~7 min");
+  assert.strictEqual(formatWaitSeconds(70 * 60), "~1 hr 10 min");
+  assert.strictEqual(formatWaitSeconds(120 * 60), "~2 hr");
+
+  // --- Service time blend: (k * prior + n * avg) / (k + n) ---
+  const b = blendServiceMinutes;
+  // No history: exactly the configured est_time.
+  assert.strictEqual(b({ estTime: 5 }).minutes, 5);
+  // est_time missing: 5-minute default.
+  assert.strictEqual(b({ estTime: null }).minutes, 5);
+  // 1 visit of 15 min barely moves it: (5*5 + 1*15) / 6 = 6.67
+  assert.strictEqual(b({ estTime: 5, today: { minutes: 15, count: 1 } }).minutes.toFixed(2), "6.67");
+  // 20 visits of 15 min: mostly real data, (5*5 + 20*15) / 25 = 13
+  assert.strictEqual(b({ estTime: 5, today: { minutes: 15, count: 20 } }).minutes, 13);
+  // Past days first, then today on top: prior = (5*5 + 5*9)/10 = 7; then (5*7 + 5*11)/10 = 9
+  assert.strictEqual(
+    b({ estTime: 5, recent: { minutes: 9, count: 5 }, today: { minutes: 11, count: 5 } }).minutes,
+    9
   );
-  assert.deepStrictEqual(
-    p({ today: { minutes: 6, count: 2 }, recent: { minutes: 9, count: 50 }, estTime: 10 }),
-    { minutes: 9, source: "recent" }
-  );
-  assert.deepStrictEqual(
-    p({ today: { minutes: null, count: 0 }, recent: { minutes: 4, count: 2 }, estTime: 10 }),
-    { minutes: 10, source: "est_time" }
-  );
-  assert.deepStrictEqual(p({ today: undefined, recent: undefined, estTime: null }), {
-    minutes: 5,
-    source: "default",
-  });
-  // Never below 1 minute, whatever the source.
-  assert.strictEqual(p({ today: { minutes: 0.05, count: 10 } }).minutes, 1);
-  assert.strictEqual(p({ estTime: 0.5 }).minutes, 1);
-  // MySQL returns AVG/COUNT as strings; they must still work.
-  assert.deepStrictEqual(p({ today: { minutes: "7.5000", count: "4" } }), {
-    minutes: 7.5,
-    source: "today",
-  });
-  console.log("Formula checks passed.\n");
+  // MySQL returns AVG/COUNT as strings.
+  assert.strictEqual(b({ estTime: "5", today: { minutes: "15.0000", count: "20" } }).minutes, 13);
+  // Never below 1 minute.
+  assert.strictEqual(b({ estTime: 0.2 }).minutes, 1);
+
+  console.log(`Formula checks passed (k = ${BLEND_WEIGHT_K}).\n`);
 }
 
 async function main() {
@@ -79,14 +89,18 @@ async function main() {
 
     console.log(`=== ${snapshot.department} (${snapshot.prefix || "no prefix"})`);
     console.table({
+      est_time: `${snapshot.est_time} min (${snapshot.est_time_source})`,
+      "n (valid visits)": `${snapshot.sample_count} = ${snapshot.today_count} today + ${snapshot.recent_count} past 14 days`,
+      today_avg_minutes: snapshot.today_avg_minutes ? snapshot.today_avg_minutes.toFixed(2) : "-",
+      past_avg_minutes: snapshot.recent_avg_minutes ? snapshot.recent_avg_minutes.toFixed(2) : "-",
+      blended_service_minutes: snapshot.avg_service_minutes,
       queue_length: snapshot.queue_length,
       priority_count: snapshot.priority_count,
       active_staff_count: snapshot.active_staff_count,
-      avg_service_minutes: `${snapshot.avg_service_minutes} (${snapshot.avg_service_source})`,
-      avg_waiting_minutes: snapshot.avg_waiting_minutes,
       being_served_now: snapshot.serving_count,
-      serving_remaining_minutes: snapshot.serving_remaining_minutes,
-      predicted_waiting_time: snapshot.predicted_waiting_time,
+      serving_remaining_seconds: snapshot.serving_remaining_seconds,
+      new_ticket_wait: `${snapshot.predicted_waiting_seconds} s (${formatWaitSeconds(snapshot.predicted_waiting_seconds)})`,
+      predicted_waiting_time_saved: `${snapshot.predicted_waiting_time} min`,
     });
 
     const [waiting] = await pool.query(
@@ -104,7 +118,8 @@ async function main() {
           ticket: ticket.queue_number,
           priority: Number(ticket.is_priority) === 1 ? "yes" : "",
           ahead: estimate?.waitingAhead ?? "?",
-          wait_minutes: estimate?.estimatedWaitMinutes ?? "?",
+          wait_seconds: estimate?.estimatedWaitSeconds ?? "?",
+          shows: estimate ? formatWaitSeconds(estimate.estimatedWaitSeconds) : "?",
         });
       }
       console.table(rows);

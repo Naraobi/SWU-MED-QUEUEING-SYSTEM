@@ -8,6 +8,7 @@ const {
   deleteDepartment,
   resetDepartments,
 } = require("../services/departmentService");
+const { scheduleRecalculation } = require("../services/waitTimeEstimator");
 
 const {
   authenticateRequest,
@@ -129,6 +130,12 @@ router.put("/:id", async (req, res) => {
         success: false,
         message: "Department not found",
       });
+    }
+
+    // A new est_time must reach ai_queue_prediction right away.
+    // scheduleRecalculation never rejects; errors are logged there.
+    if (Object.prototype.hasOwnProperty.call(req.body || {}, "est_time")) {
+      void scheduleRecalculation(req.params.id);
     }
 
     res.json({

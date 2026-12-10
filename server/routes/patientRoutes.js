@@ -10,7 +10,7 @@ const {
 } = require("../services/queueTicketService");
 const {
   estimateForTicket,
-  getDepartmentSnapshot,
+  estimateForNewTicket,
 } = require("../services/waitTimeEstimator");
 
 router.get("/departments/:kioskId", async (req, res) => {
@@ -877,6 +877,11 @@ router.get(
               ? ownEstimate.estimatedWaitMinutes
               : 0,
 
+          estimated_waiting_seconds:
+            ownEstimate
+              ? ownEstimate.estimatedWaitSeconds
+              : 0,
+
           // AI prediction information
           ai_prediction: prediction
             ? {
@@ -970,12 +975,16 @@ router.get(
       });
     }
 
+    // Live data: never let a browser or proxy reuse an old estimate.
+    res.set("Cache-Control", "no-store");
+
     try {
 
       /*
         ?queueId=<id> gives that ticket's own estimate (people ahead of
         it, priority first). Without it, the estimate is for a new
-        ticket joining the back of the queue now.
+        ticket joining now; ?priority=1 makes that a priority ticket,
+        which only queues behind other priority tickets.
       */
       const queueId =
         typeof req.query.queueId === "string"
@@ -986,25 +995,24 @@ router.get(
         ? await estimateForTicket(queueId)
         : null;
 
-      const snapshot =
+      const estimate =
         ticketEstimate &&
         String(ticketEstimate.snapshot.department_id) ===
           String(departmentId)
-          ? ticketEstimate.snapshot
-          : await getDepartmentSnapshot(departmentId);
+          ? ticketEstimate
+          : await estimateForNewTicket(
+              departmentId,
+              req.query.priority === "1"
+            );
 
-      if (!snapshot) {
+      if (!estimate) {
         return res.status(404).json({
           success: false,
           message: "Department not found.",
         });
       }
 
-      const ownEstimate =
-        ticketEstimate &&
-        ticketEstimate.snapshot === snapshot
-          ? ticketEstimate
-          : null;
+      const { snapshot } = estimate;
 
       return res.json({
         success: true,
@@ -1018,13 +1026,18 @@ router.get(
           active_counters:
             snapshot.active_staff_count,
 
-          people_ahead: ownEstimate
-            ? ownEstimate.waitingAhead
-            : snapshot.queue_length,
+          est_time: snapshot.est_time,
 
-          estimated_wait_minutes: ownEstimate
-            ? ownEstimate.estimatedWaitMinutes
-            : snapshot.predicted_waiting_time,
+          people_ahead: estimate.waitingAhead,
+
+          // "new" for a ticket not taken yet; otherwise the ticket's status.
+          status: estimate.status,
+
+          estimated_wait_seconds:
+            estimate.estimatedWaitSeconds,
+
+          estimated_wait_minutes:
+            estimate.estimatedWaitMinutes,
         },
       });
 

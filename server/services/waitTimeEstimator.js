@@ -2,15 +2,19 @@
  * Wait-time estimator. Replaces the external n8n workflow.
  *
  * Writes one ai_queue_prediction row per department per day (same columns n8n
- * used), and gives each waiting ticket its own estimate:
+ * used), and gives each waiting ticket its own estimate, in seconds:
  *
- *   wait = (remaining time of everyone being served now
- *           + people waiting ahead of me x avg service minutes)
- *          / active terminals
+ *   wait = (time left for everyone at a terminal now
+ *           + people waiting ahead of me x service time)
+ *          / active terminals                  (minimum 30 s while waiting)
+ *
+ * Service time starts at the department's est_time and moves toward the real
+ * average as completed visits come in (see blendServiceMinutes).
  *
  * "Today" is CURDATE(); the MySQL session is pinned to Manila time
  * (config/mysql.js), same as staffQueueRoutes.js. "Ahead" uses the call-next
- * order: priority first, then queue_sequence.
+ * order: priority first, then queue_sequence. Nothing here is cached: every
+ * call reads est_time and the queue fresh from MySQL.
  */
 const crypto = require("crypto");
 const pool = require("../config/mysql");
@@ -20,49 +24,87 @@ const RECENT_DAYS = 14;
 // forgotten/abandoned tickets (too long), not real visits.
 const MIN_VISIT_MINUTES = 1;
 const MAX_VISIT_MINUTES = 240;
-// Fewer valid visits than this is too little data to trust an average.
-const MIN_SAMPLE_SIZE = 3;
-// The average used for estimates never goes below this.
+// How many real visits the configured est_time is "worth". With k = 5 the
+// first few visits barely move the estimate; after ~20 it is mostly real data.
+const BLEND_WEIGHT_K = 5;
+// The service time used for estimates never goes below this.
 const MIN_SERVICE_MINUTES = 1;
-// Used only when a department has no history and no est_time configured.
+// Used only when a department has no est_time configured.
 const DEFAULT_SERVICE_MINUTES = 5;
+// A ticket that is still waiting never shows less than this.
+const MIN_WAIT_SECONDS = 30;
+// Tracker polls refresh ai_queue_prediction at most this often per department.
+const POLL_REFRESH_MS = 15 * 1000;
 
-function toMinutes(value) {
+function toPositive(value) {
   const number = Number(value);
   return Number.isFinite(number) && number > 0 ? number : 0;
 }
 
-// Pure formula, kept separate so it can be tested without a database.
-function estimateWaitMinutes({
+/*
+ * Pure: blend the configured est_time with real data,
+ *   blended = (k * prior + n * observedAvg) / (k + n)
+ * applied twice: est_time -> past 14 days (not today) -> today. Today counts
+ * most once it has visits; the past days keep a quiet morning from swinging.
+ */
+function blendServiceMinutes({ estTime, recent, today, k = BLEND_WEIGHT_K }) {
+  const configured = toPositive(estTime);
+  const start = configured || DEFAULT_SERVICE_MINUTES;
+
+  const blend = (prior, sample) => {
+    const n = Math.max(0, Math.floor(Number(sample?.count) || 0));
+    const average = toPositive(sample?.minutes);
+    return n > 0 && average > 0 ? (k * prior + n * average) / (k + n) : prior;
+  };
+
+  const recentCount = toPositive(recent?.minutes) ? Math.floor(Number(recent?.count) || 0) : 0;
+  const todayCount = toPositive(today?.minutes) ? Math.floor(Number(today?.count) || 0) : 0;
+  const afterRecent = blend(start, recent);
+  const minutes = Math.max(MIN_SERVICE_MINUTES, blend(afterRecent, today));
+
+  return {
+    minutes,
+    estTime: start,
+    estTimeSource: configured ? "est_time" : "default",
+    recentCount,
+    todayCount,
+    sampleCount: recentCount + todayCount,
+  };
+}
+
+// Pure: one ticket's wait in whole seconds. 0 once it is no longer waiting.
+function estimateWaitSeconds({
   waitingAhead,
-  avgServiceMinutes,
+  serviceSeconds,
   activeStaffCount,
-  servingRemainingMinutes = 0,
+  servingRemainingSeconds = 0,
+  isWaiting = true,
 }) {
+  if (!isWaiting) return 0;
   const ahead = Math.max(0, Math.floor(Number(waitingAhead) || 0));
-  const perPatient = toMinutes(avgServiceMinutes);
   const lanes = Math.max(1, Math.floor(Number(activeStaffCount) || 0));
-  const remaining = toMinutes(servingRemainingMinutes);
-
-  const minutes = (remaining + ahead * perPatient) / lanes;
-  return Number.isFinite(minutes) ? Math.max(0, Math.round(minutes)) : 0;
+  const seconds =
+    (toPositive(servingRemainingSeconds) + ahead * toPositive(serviceSeconds)) / lanes;
+  return Math.max(MIN_WAIT_SECONDS, Number.isFinite(seconds) ? Math.round(seconds) : 0);
 }
 
-// Pure fallback chain: today -> recent -> est_time -> default.
-// A level is only used with at least MIN_SAMPLE_SIZE valid visits.
-function pickServiceMinutes({ today, recent, estTime }) {
-  const trusted = (sample) =>
-    Number(sample?.count) >= MIN_SAMPLE_SIZE && toMinutes(sample?.minutes) > 0;
-
-  let choice = { minutes: DEFAULT_SERVICE_MINUTES, source: "default" };
-  if (trusted(today)) choice = { minutes: toMinutes(today.minutes), source: "today" };
-  else if (trusted(recent)) choice = { minutes: toMinutes(recent.minutes), source: "recent" };
-  else if (toMinutes(estTime)) choice = { minutes: toMinutes(estTime), source: "est_time" };
-
-  return { ...choice, minutes: Math.max(MIN_SERVICE_MINUTES, choice.minutes) };
+// Old minute fields: round up so a short wait never reads as 0.
+function minutesFromSeconds(seconds) {
+  return seconds > 0 ? Math.ceil(seconds / 60) : 0;
 }
 
-async function getAverageServiceMinutes(departmentId, estTime) {
+// Same rules as src/queue/utils/formatWait.js (used by the test script).
+function formatWaitSeconds(seconds) {
+  const total = Math.max(0, Math.round(Number(seconds) || 0));
+  if (total < 60) return `~${total} sec`;
+  const minutes = Math.max(1, Math.round(total / 60));
+  if (minutes < 60) return `~${minutes} min`;
+  const hours = Math.floor(minutes / 60);
+  const rest = minutes % 60;
+  return rest ? `~${hours} hr ${rest} min` : `~${hours} hr`;
+}
+
+async function getServiceTime(departmentId, estTime) {
   const durationSql = `TIMESTAMPDIFF(SECOND, service_began_at, completed_at) / 60`;
   const baseWhere = `
     department_id = ?
@@ -80,11 +122,13 @@ async function getAverageServiceMinutes(departmentId, estTime) {
 
   const [[recent]] = await pool.query(
     `SELECT AVG(${durationSql}) AS minutes, COUNT(*) AS count FROM queue_ticket
-     WHERE ${baseWhere} AND completed_at >= DATE_SUB(CURDATE(), INTERVAL ${RECENT_DAYS} DAY)`,
+     WHERE ${baseWhere}
+       AND completed_at >= DATE_SUB(CURDATE(), INTERVAL ${RECENT_DAYS} DAY)
+       AND completed_at < CURDATE()`,
     [departmentId]
   );
 
-  return pickServiceMinutes({ today, recent, estTime });
+  return { ...blendServiceMinutes({ estTime, recent, today }), today, recent };
 }
 
 // Everything about a department's queue right now, minus any one ticket's position.
@@ -111,7 +155,8 @@ async function getDepartmentSnapshot(departmentId) {
     [departmentId]
   );
 
-  const service = await getAverageServiceMinutes(departmentId, department.est_time);
+  const service = await getServiceTime(departmentId, department.est_time);
+  const serviceSeconds = Math.round(service.minutes * 60);
 
   const [[waits]] = await pool.query(
     `SELECT AVG(TIMESTAMPDIFF(SECOND, issued_at, called_at) / 60) AS minutes
@@ -124,43 +169,72 @@ async function getDepartmentSnapshot(departmentId) {
   // Time left for patients at a terminal now. "called" has not started yet,
   // so the whole visit is still ahead of them.
   const [inService] = await pool.query(
-    `SELECT status, TIMESTAMPDIFF(SECOND, service_began_at, NOW()) / 60 AS elapsed
+    `SELECT status, TIMESTAMPDIFF(SECOND, service_began_at, NOW()) AS elapsed_seconds
      FROM queue_ticket
      WHERE department_id = ? AND DATE(issued_at) = CURDATE() AND status IN ('called', 'serving')`,
     [departmentId]
   );
-  const servingRemainingMinutes = inService.reduce((total, row) => {
-    const elapsed = row.status === "serving" ? toMinutes(row.elapsed) : 0;
-    return total + Math.max(0, service.minutes - elapsed);
+  const servingRemainingSeconds = inService.reduce((total, row) => {
+    const elapsed = row.status === "serving" ? toPositive(row.elapsed_seconds) : 0;
+    return total + Math.max(0, serviceSeconds - elapsed);
   }, 0);
 
   const snapshot = {
     department_id: department.department_id,
     department: department.name,
     prefix: department.prefix,
-    est_time: department.est_time,
+    est_time: service.estTime,
+    est_time_source: service.estTimeSource,
+    sample_count: service.sampleCount,
+    today_count: service.todayCount,
+    today_avg_minutes: toPositive(service.today?.minutes),
+    recent_count: service.recentCount,
+    recent_avg_minutes: toPositive(service.recent?.minutes),
     queue_length: Number(counts?.queue_length) || 0,
     priority_count: Number(counts?.priority_count) || 0,
     active_staff_count: Number(staff?.active_staff_count) || 0,
     avg_service_minutes: Number(service.minutes.toFixed(2)),
-    avg_service_source: service.source,
-    avg_waiting_minutes: Number(toMinutes(waits?.minutes).toFixed(2)),
+    service_seconds: serviceSeconds,
+    avg_waiting_minutes: Number(toPositive(waits?.minutes).toFixed(2)),
     serving_count: inService.length,
-    serving_remaining_minutes: Number(servingRemainingMinutes.toFixed(2)),
+    serving_remaining_seconds: servingRemainingSeconds,
   };
 
   // Department-level figure: what a new, non-priority ticket would wait now.
-  snapshot.predicted_waiting_time = estimateWaitMinutes({
-    waitingAhead: snapshot.queue_length,
-    avgServiceMinutes: snapshot.avg_service_minutes,
-    activeStaffCount: snapshot.active_staff_count,
-    servingRemainingMinutes: snapshot.serving_remaining_minutes,
-  });
+  snapshot.predicted_waiting_seconds = waitSecondsFor(snapshot, snapshot.queue_length);
+  snapshot.predicted_waiting_time = minutesFromSeconds(snapshot.predicted_waiting_seconds);
 
   return snapshot;
 }
 
-// Estimate for one ticket. Returns 0 once the ticket is no longer waiting.
+function waitSecondsFor(snapshot, waitingAhead) {
+  return estimateWaitSeconds({
+    waitingAhead,
+    serviceSeconds: snapshot.service_seconds,
+    activeStaffCount: snapshot.active_staff_count,
+    servingRemainingSeconds: snapshot.serving_remaining_seconds,
+  });
+}
+
+function withMinutes(result) {
+  return { ...result, estimatedWaitMinutes: minutesFromSeconds(result.estimatedWaitSeconds) };
+}
+
+// Estimate for someone about to take a ticket (kiosk confirm screen).
+// A priority ticket only queues behind the priority tickets already waiting.
+async function estimateForNewTicket(departmentId, isPriority = false) {
+  const snapshot = await getDepartmentSnapshot(departmentId);
+  if (!snapshot) return null;
+  const waitingAhead = isPriority ? snapshot.priority_count : snapshot.queue_length;
+  return withMinutes({
+    status: "new",
+    waitingAhead,
+    estimatedWaitSeconds: waitSecondsFor(snapshot, waitingAhead),
+    snapshot,
+  });
+}
+
+// Estimate for an existing ticket. 0 seconds once it is no longer waiting.
 async function estimateForTicket(queueId) {
   const [[ticket]] = await pool.query(
     `SELECT queue_id, department_id, queue_sequence, is_priority, status
@@ -173,7 +247,7 @@ async function estimateForTicket(queueId) {
   if (!snapshot) return null;
 
   if (ticket.status !== "waiting") {
-    return { estimatedWaitMinutes: 0, waitingAhead: 0, snapshot };
+    return withMinutes({ status: ticket.status, waitingAhead: 0, estimatedWaitSeconds: 0, snapshot });
   }
 
   const isPriority = Number(ticket.is_priority) === 1 ? 1 : 0;
@@ -186,16 +260,12 @@ async function estimateForTicket(queueId) {
   );
   const waitingAhead = Number(ahead?.waiting_ahead) || 0;
 
-  return {
+  return withMinutes({
+    status: ticket.status,
     waitingAhead,
-    estimatedWaitMinutes: estimateWaitMinutes({
-      waitingAhead,
-      avgServiceMinutes: snapshot.avg_service_minutes,
-      activeStaffCount: snapshot.active_staff_count,
-      servingRemainingMinutes: snapshot.serving_remaining_minutes,
-    }),
+    estimatedWaitSeconds: waitSecondsFor(snapshot, waitingAhead),
     snapshot,
-  };
+  });
 }
 
 // prediction_id's type isn't in the repo, so read it once from the live schema.
@@ -274,9 +344,11 @@ async function recalculateDepartment(departmentId) {
 // One recalculation per department at a time; bursts (e.g. a reset of 30
 // tickets) collapse into one extra run.
 const running = new Map();
+const lastStarted = new Map();
 
 function scheduleRecalculation(departmentId) {
   if (!departmentId) return Promise.resolve();
+  lastStarted.set(String(departmentId), Date.now());
   const state = running.get(departmentId);
   if (state) {
     state.again = true;
@@ -305,11 +377,25 @@ function scheduleRecalculation(departmentId) {
   return entry.promise;
 }
 
+// For tracker polls: many phones poll every 5 s, so refresh the table at most
+// every POLL_REFRESH_MS per department. (The tracker's own estimate is always live.)
+function refreshIfStale(departmentId) {
+  const last = lastStarted.get(String(departmentId)) || 0;
+  if (Date.now() - last < POLL_REFRESH_MS) return Promise.resolve();
+  return scheduleRecalculation(departmentId);
+}
+
 module.exports = {
-  estimateWaitMinutes,
-  pickServiceMinutes,
+  BLEND_WEIGHT_K,
+  MIN_WAIT_SECONDS,
+  blendServiceMinutes,
+  estimateWaitSeconds,
+  minutesFromSeconds,
+  formatWaitSeconds,
   getDepartmentSnapshot,
+  estimateForNewTicket,
   estimateForTicket,
   recalculateDepartment,
   scheduleRecalculation,
+  refreshIfStale,
 };

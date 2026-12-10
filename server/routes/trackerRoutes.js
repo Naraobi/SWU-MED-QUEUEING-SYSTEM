@@ -1,11 +1,17 @@
 const express = require("express");
 const router = express.Router();
 const pool = require("../config/mysql");
-const { estimateForTicket } = require("../services/waitTimeEstimator");
+const {
+  estimateForTicket,
+  refreshIfStale,
+} = require("../services/waitTimeEstimator");
 
 
 router.get("/:queueId", async (req, res) => {
   const { queueId } = req.params;
+
+  // Live data: never let a browser or proxy reuse an old estimate.
+  res.set("Cache-Control", "no-store");
 
   if (!queueId) {
     return res.status(400).json({
@@ -294,8 +300,14 @@ if (ticket.counter_id) {
 
 const ownEstimate = await estimateForTicket(ticket.queue_id);
 
+const estimatedWaitSeconds =
+  ownEstimate ? ownEstimate.estimatedWaitSeconds : 0;
+
 const estimatedWaitMinutes =
   ownEstimate ? ownEstimate.estimatedWaitMinutes : 0;
+
+// Keep ai_queue_prediction current while patients watch (throttled per department).
+void refreshIfStale(ticket.department_id);
 
     // ============================================================
     // 7. AI PRIORITY COUNT
@@ -436,6 +448,9 @@ const estimatedWaitMinutes =
         peopleAhead,
 
         estimatedWaitMinutes,
+
+        // Same estimate in seconds (min 30 while waiting, 0 once called).
+        estimatedWaitSeconds,
 
         totalAheadAtIssue,
 

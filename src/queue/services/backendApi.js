@@ -677,20 +677,25 @@ export async function getQueueTicket(queueId) {
 }
 
 // With queueId, the server returns that ticket's own estimate
-// (estimated_wait_minutes, people_ahead); without it, the estimate for a new ticket.
-export async function getWaitingCount(departmentId, queueId) {
+// (estimated_wait_seconds/_minutes, people_ahead); without it, the estimate
+// for a new ticket, as a priority ticket when { priority: true }.
+// Always fetched fresh; the saved copy is only used when offline.
+export async function getWaitingCount(departmentId, queueId, { priority = false } = {}) {
   if (!departmentId) {
     throw new Error("Department ID is required");
   }
 
-  const query = queueId ? `?queueId=${encodeURIComponent(queueId)}` : "";
+  const params = new URLSearchParams();
+  if (queueId) params.set("queueId", queueId);
+  if (priority) params.set("priority", "1");
+  const query = params.toString() ? `?${params}` : "";
 
   const response = await offlineFetch(
     `${API_URL}/patients/waiting-count/${encodeURIComponent(
       departmentId
     )}${query}`,
-    {},
-    { cacheKey: `api:waiting-count:${departmentId}${queueId ? `:${queueId}` : ""}` }
+    { cache: "no-store" },
+    { cacheKey: `api:waiting-count:${departmentId}${query}` }
   );
 
   const result = await response.json();

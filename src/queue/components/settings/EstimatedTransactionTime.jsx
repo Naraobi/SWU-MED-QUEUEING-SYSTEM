@@ -15,6 +15,8 @@ import { useLanguage } from '../../services/language';
 
 const MIN_MINUTES = 1;
 const MAX_MINUTES = 480;
+// Default estimated transaction time, same as the backend (departmentService.js).
+const DEFAULT_MINUTES = 5;
 
 function clampMinutes(value) {
   const number = Math.round(Number(value));
@@ -37,7 +39,7 @@ function AddTimeModal({
   const { t } = useLanguage();
 
   const [departmentId, setDepartmentId] = useState('');
-  const [minutes, setMinutes] = useState(10);
+  const [minutes, setMinutes] = useState(DEFAULT_MINUTES);
 
   const ready =
     Boolean(departmentId) &&
@@ -220,7 +222,7 @@ const load = useCallback(async () => {
           department.name ||
           department.department_name ||
           'Department',
-        minutes: clampMinutes(department.est_time ?? 15),
+        minutes: clampMinutes(department.est_time ?? DEFAULT_MINUTES),
       };
     });
 

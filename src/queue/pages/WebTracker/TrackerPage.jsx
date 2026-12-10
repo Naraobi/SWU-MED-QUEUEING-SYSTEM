@@ -77,6 +77,9 @@ function buildPreviewTicket(mode, regular) {
     estimatedWaitMinutes:
       36,
 
+    estimatedWaitSeconds:
+      36 * 60 + 20,
+
     totalAheadAtIssue:
       10,
   }
@@ -610,9 +613,11 @@ export default function TrackerPage() {
 
         setError(null)
 
-        setTicket(
-          result
-        )
+        // receivedAt lets the waiting screen count down from this poll's estimate.
+        setTicket({
+          ...result,
+          receivedAt: Date.now(),
+        })
 
       } catch (err) {
 

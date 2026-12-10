@@ -1516,7 +1516,7 @@ async function handleSaveRole() {
         status: String(departmentForm.status || 'active').toLowerCase(),
         classification: '',
         location: '',
-        est_time: 15,
+        est_time: 5,
       };
 
       const response = await createDepartment(payload);
