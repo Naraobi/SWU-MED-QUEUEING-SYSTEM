@@ -142,6 +142,12 @@ export default function WaitingScreen({ ticket }) {
    * ============================================================
    */
 
+  // The "4:32" timer only while waiting and counting; otherwise a text message.
+  const showTimer =
+    activeStatus !== 'called' &&
+    activeStatus !== 'serving' &&
+    remainingSeconds > 0
+
   const estimatedWaitText =
     activeStatus === 'called' || activeStatus === 'serving'
       ? "It's your turn"
@@ -235,20 +241,36 @@ export default function WaitingScreen({ ticket }) {
             Estimated Wait
           </p>
 
-          {/* role="timer" is not announced every second by screen readers. */}
-          <p
-            role="timer"
-            aria-label={`Estimated wait ${estimatedWaitText}`}
-            className="mt-1 text-xl font-bold tabular-nums whitespace-nowrap text-[#1F2937]"
-          >
-            {estimatedWaitText}
-          </p>
+          {/*
+            Fixed height = timer line + its small label, so switching to a
+            text message ("Any moment now", "It's your turn") never changes
+            the box height.
+          */}
+          <div className="mt-1 flex h-[2.875rem] flex-col items-center justify-center">
+            {showTimer ? (
+              <>
+                {/* role="timer" is not announced every second by screen readers. */}
+                <p
+                  role="timer"
+                  aria-label={`Estimated wait ${estimatedWaitText}`}
+                  className="text-xl font-bold tabular-nums whitespace-nowrap text-[#1F2937]"
+                >
+                  {estimatedWaitText}
+                </p>
 
-          {remainingSeconds > 0 && activeStatus === 'waiting' && (
-            <p className="mt-0.5 text-[10px] text-[#9CA3AF]">
-              min : sec, estimated
-            </p>
-          )}
+                {activeStatus === 'waiting' && (
+                  <p className="mt-0.5 text-[10px] leading-[15px] text-[#9CA3AF]">
+                    min : sec, estimated
+                  </p>
+                )}
+              </>
+            ) : (
+              // Smaller, fluid size; wraps to two centred lines on narrow phones.
+              <p className="max-w-full text-[clamp(0.8rem,3.6vw,1.05rem)] font-bold leading-tight text-balance break-words text-[#1F2937]">
+                {estimatedWaitText}
+              </p>
+            )}
+          </div>
         </div>
       </div>
 
