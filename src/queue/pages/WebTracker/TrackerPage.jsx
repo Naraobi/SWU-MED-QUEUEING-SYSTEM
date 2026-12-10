@@ -17,6 +17,19 @@ import CompletedScreen from '../../components/CompletedScreen.jsx'
 import Logo from '../../components/Logo';
 import defaultLogo from '../../../assets/logo.png';
 import { usePatientBranding } from '../../services/patientBranding';
+import {
+  TURN_VIBRATION_PATTERN,
+  canNotify,
+  canVibrate,
+  playTurnSound,
+  readAlertsChoice,
+  registerAlertWorker,
+  requestNotificationPermission,
+  saveAlertsChoice,
+  showTurnNotification,
+  unlockSound,
+  vibrate,
+} from '../../services/turnAlerts';
 
 const POLL_INTERVAL_MS = 5000
 
@@ -69,114 +82,6 @@ function buildPreviewTicket(mode, regular) {
   }
 }
 
-/*
- * Notification sound
- *
- * Uses the browser Web Audio API, so no separate
- * sound file is required in the project.
- */
-function playTurnNotificationSound() {
-  try {
-    const AudioContext =
-      window.AudioContext ||
-      window.webkitAudioContext
-
-    if (!AudioContext) {
-      return
-    }
-
-    const audioContext =
-      new AudioContext()
-
-    const playTone = (
-      frequency,
-      startTime,
-      duration
-    ) => {
-      const oscillator =
-        audioContext.createOscillator()
-
-      const gainNode =
-        audioContext.createGain()
-
-      oscillator.type =
-        'sine'
-
-      oscillator.frequency.setValueAtTime(
-        frequency,
-        startTime
-      )
-
-      gainNode.gain.setValueAtTime(
-        0.0001,
-        startTime
-      )
-
-      gainNode.gain.exponentialRampToValueAtTime(
-        0.25,
-        startTime + 0.02
-      )
-
-      gainNode.gain.exponentialRampToValueAtTime(
-        0.0001,
-        startTime + duration
-      )
-
-      oscillator.connect(
-        gainNode
-      )
-
-      gainNode.connect(
-        audioContext.destination
-      )
-
-      oscillator.start(
-        startTime
-      )
-
-      oscillator.stop(
-        startTime + duration
-      )
-    }
-
-    const startTime =
-      audioContext.currentTime
-
-    /*
-     * First notification tone.
-     */
-    playTone(
-      880,
-      startTime,
-      0.18
-    )
-
-    /*
-     * Second notification tone.
-     */
-    playTone(
-      1175,
-      startTime + 0.22,
-      0.22
-    )
-
-    /*
-     * Close the audio context after
-     * the notification has finished.
-     */
-    setTimeout(() => {
-      audioContext
-        .close()
-        .catch(() => {})
-    }, 1000)
-
-  } catch (error) {
-    console.warn(
-      'Unable to play turn notification sound:',
-      error
-    )
-  }
-}
 
 export default function TrackerPage() {
   const branding = usePatientBranding();
@@ -210,44 +115,37 @@ export default function TrackerPage() {
       : null
 
   /* ==========================================================================
-     NOTIFICATION SETUP STATE
+     ALERT SETUP STATE
   ========================================================================== */
 
   /*
-   * Controls the notification/vibration setup
-   * modal.
-   *
-   * This is only an overlay.
-   * It does not replace the tracker page.
+   * 'enabled' | 'dismissed' | null (not asked yet), kept in localStorage
+   * so the "Tap to enable alerts" button only shows once per device.
    */
   const [
-    showNotificationSetup,
-    setShowNotificationSetup,
-  ] = useState(false)
+    alertsChoice,
+    setAlertsChoice,
+  ] = useState(readAlertsChoice)
 
   /*
-   * Stores the current browser notification
-   * permission.
-   *
-   * Possible values:
-   *
-   * default
-   * granted
-   * denied
+   * Chrome only allows vibration (and mobile browsers only allow sound)
+   * after the patient has tapped THIS page load. Saved permissions do not
+   * carry over a reload, so track whether a tap has happened yet.
    */
   const [
-    notificationPermission,
-    setNotificationPermission,
-  ] = useState('default')
+    pageTapped,
+    setPageTapped,
+  ] = useState(
+    () => Boolean(navigator.userActivation?.hasBeenActive)
+  )
 
-  /*
-   * Stores whether the current browser supports
-   * the Vibration API.
-   */
+  // Full-screen colour flash when called (the main cue on iPhone, which cannot vibrate).
   const [
-    vibrationSupported,
-    setVibrationSupported,
+    flashing,
+    setFlashing,
   ] = useState(false)
+
+  const vibrationSupported = canVibrate()
 
   /* ==========================================================================
      TICKET STATE
@@ -312,227 +210,72 @@ export default function TrackerPage() {
     useRef(null)
 
   /* ==========================================================================
-     NOTIFICATION SETUP
+     FIRST TAP ON THIS PAGE LOAD
   ========================================================================== */
 
+  /*
+   * Any tap on the page re-arms vibration and unlocks the sound for this
+   * page load, so a patient who enabled alerts on an earlier visit only
+   * needs to touch the page once.
+   */
   useEffect(() => {
 
-    /*
-     * Preview mode should work immediately
-     * without requiring notification setup.
-     */
-    if (previewMode) {
+    if (pageTapped) {
       return
     }
 
-    /*
-     * Check browser vibration support.
-     *
-     * The browser/device ultimately decides
-     * whether vibration is actually allowed.
-     */
-    setVibrationSupported(
-      'vibrate' in navigator &&
-      typeof navigator.vibrate === 'function'
-    )
-
-    /*
-     * Check whether the patient has already
-     * completed the notification setup on
-     * this browser/device.
-     */
-    const setupCompleted =
-      localStorage.getItem(
-        'trackerNotificationSetup'
-      ) === 'true'
-
-    /*
-     * Read the current browser notification
-     * permission if the API exists.
-     */
-    if (
-      'Notification' in window
-    ) {
-
-      setNotificationPermission(
-        Notification.permission
-      )
-
+    const onFirstTap = () => {
+      unlockSound()
+      setPageTapped(true)
     }
 
-    /*
-     * If setup has already been completed,
-     * do not show the setup modal again.
-     */
-    if (setupCompleted) {
-      return
-    }
+    window.addEventListener('pointerdown', onFirstTap, { once: true })
+    window.addEventListener('keydown', onFirstTap, { once: true })
 
-    /*
-     * Show the setup modal.
-     */
-    setShowNotificationSetup(
-      true
-    )
+    return () => {
+      window.removeEventListener('pointerdown', onFirstTap)
+      window.removeEventListener('keydown', onFirstTap)
+    }
 
   }, [
+    pageTapped,
+  ])
+
+  // The notification worker must be registered on every visit, not only the first.
+  useEffect(() => {
+    if (alertsChoice === 'enabled' && !previewMode) {
+      registerAlertWorker()
+    }
+  }, [
+    alertsChoice,
     previewMode,
   ])
 
   /* ==========================================================================
-     ENABLE NOTIFICATIONS + VIBRATION
+     ENABLE ALERTS (one tap)
   ========================================================================== */
 
-  const enableNotifications =
+  const enableAlerts =
     async () => {
 
-      try {
+      // These must run synchronously inside the tap to be allowed.
+      vibrate(50)
+      unlockSound()
+      setPageTapped(true)
 
-        let permission =
-          notificationPermission
+      saveAlertsChoice('enabled')
+      setAlertsChoice('enabled')
 
-        /*
-         * Request browser notification permission
-         * when supported.
-         *
-         * This is triggered directly by the
-         * patient's button click.
-         */
-        if (
-          'Notification' in window
-        ) {
-
-          permission =
-            await Notification.requestPermission()
-
-          setNotificationPermission(
-            permission
-          )
-
-        }
-
-        /*
-         * Test vibration immediately after the
-         * user presses the button.
-         */
-        if (
-          'vibrate' in navigator &&
-          typeof navigator.vibrate === 'function'
-        ) {
-
-          try {
-
-            navigator.vibrate([
-              150,
-              100,
-              150,
-            ])
-
-          } catch (vibrationError) {
-
-            console.warn(
-              'Unable to test device vibration:',
-              vibrationError
-            )
-
-          }
-
-        }
-
-        /*
-         * Show a normal browser notification
-         * when permission has been granted.
-         *
-         * No Service Worker or Web Push is used.
-         */
-        if (
-          permission === 'granted'
-        ) {
-
-          try {
-
-            new Notification(
-              `${branding.systemName} Notifications Enabled`,
-              {
-                body:
-                  'You will be notified when it is your turn.',
-
-                icon: notificationIcon,
-              }
-            )
-
-          } catch (notificationError) {
-
-            console.warn(
-              'Unable to show confirmation notification:',
-              notificationError
-            )
-
-          }
-
-        }
-
-        /*
-         * Remember that the setup modal has
-         * already been completed.
-         */
-        localStorage.setItem(
-          'trackerNotificationSetup',
-          'true'
-        )
-
-        /*
-         * Close only the modal.
-         *
-         * The tracker remains visible underneath.
-         */
-        setShowNotificationSetup(
-          false
-        )
-
-      } catch (error) {
-
-        console.warn(
-          'Unable to enable notifications:',
-          error
-        )
-
-        /*
-         * Even if browser notification permission
-         * cannot be requested, allow the patient
-         * to continue using the tracker.
-         */
-        localStorage.setItem(
-          'trackerNotificationSetup',
-          'true'
-        )
-
-        setShowNotificationSetup(
-          false
-        )
-
-      }
+      await requestNotificationPermission()
+      await registerAlertWorker()
 
     }
 
-  /* ==========================================================================
-     CONTINUE WITHOUT NOTIFICATIONS
-  ========================================================================== */
-
-  const continueWithoutNotifications =
+  const dismissAlerts =
     () => {
 
-      localStorage.setItem(
-        'trackerNotificationSetup',
-        'true'
-      )
-
-      /*
-       * Close only the setup modal.
-       */
-      setShowNotificationSetup(
-        false
-      )
+      saveAlertsChoice('dismissed')
+      setAlertsChoice('dismissed')
 
     }
 
@@ -557,89 +300,47 @@ export default function TrackerPage() {
     (currentTicket) => {
 
       /*
-       * Show the on-screen notification.
+       * On-screen toast + full-screen flash.
        */
       setTurnNotification(
         true
       )
 
+      setFlashing(
+        true
+      )
+
       /*
-       * Sound
+       * Sound and vibration. Both are silently ignored by the browser
+       * if the page has not been tapped during this page load.
        */
-      playTurnNotificationSound()
+      playTurnSound()
+
+      vibrate(
+        TURN_VIBRATION_PATTERN
+      )
 
       /*
-       * Vibration
-       *
-       * The website can request vibration,
-       * but the device/browser ultimately
-       * controls whether vibration occurs.
-       */
-      if (
-        'vibrate' in navigator &&
-        typeof navigator.vibrate === 'function'
-      ) {
-
-        try {
-
-          navigator.vibrate([
-            300,
-            150,
-            300,
-            150,
-            500,
-          ])
-
-        } catch (error) {
-
-          console.warn(
-            'Unable to trigger turn vibration:',
-            error
-          )
-
-        }
-
-      }
-
-      /*
-       * Browser notification
-       *
-       * This uses the browser's normal
-       * Notification API only.
-       *
-       * No Service Worker or Web Push is used.
+       * System notification when the tab is in the background. It carries
+       * its own vibration, which works even though navigator.vibrate()
+       * does not in a hidden tab.
        */
       if (
-        'Notification' in window &&
-        Notification.permission === 'granted'
+        document.visibilityState !== 'visible'
       ) {
 
-        const notificationBody =
-          `Please proceed to ${
-            currentTicket?.terminal ||
-            'your assigned terminal'
-          }.`
+        showTurnNotification(
+          "It's your turn!",
+          {
+            body:
+              `${currentTicket?.queueNumber || 'Your number'}: please proceed to ${
+                currentTicket?.terminal ||
+                'your assigned terminal'
+              }.`,
 
-        try {
-
-          new Notification(
-            "It's your turn!",
-            {
-              body:
-                notificationBody,
-
-              icon: notificationIcon,
-            }
-          )
-
-        } catch (error) {
-
-          console.warn(
-            'Unable to create browser notification:',
-            error
-          )
-
-        }
+            icon: notificationIcon,
+          }
+        )
 
       }
 
@@ -664,6 +365,10 @@ export default function TrackerPage() {
         setTimeout(() => {
 
           setTurnNotification(
+            false
+          )
+
+          setFlashing(
             false
           )
 
@@ -940,12 +645,32 @@ export default function TrackerPage() {
         POLL_INTERVAL_MS
       )
 
+    /*
+     * Background tabs are throttled (Chrome can slow the timer to once a
+     * minute), so check right away when the patient comes back.
+     */
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') {
+        load()
+      }
+    }
+
+    document.addEventListener(
+      'visibilitychange',
+      onVisible
+    )
+
     return () => {
 
       cancelled = true
 
       clearInterval(
         interval
+      )
+
+      document.removeEventListener(
+        'visibilitychange',
+        onVisible
       )
 
     }
@@ -1042,184 +767,82 @@ export default function TrackerPage() {
 
   return (
 
-    <div className="relative min-h-screen">
+    <div
+      className={`relative min-h-screen ${
+        !previewMode && alertsChoice === null ? 'pb-48' : ''
+      }`}
+    >
 
       {/* ======================================================================
-         NOTIFICATION / VIBRATION SETUP MODAL
+         "TAP TO ENABLE ALERTS" (once per device) / RE-ARM HINT
       ========================================================================== */}
 
-      {showNotificationSetup && (
+      {!previewMode && alertsChoice === null && (
 
-        <div
-          className="fixed inset-0 z-[200] flex items-center justify-center bg-black/50 px-4 py-6 backdrop-blur-[2px]"
-          role="presentation"
-        >
+        <div className="fixed inset-x-0 bottom-0 z-[90] px-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
 
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="notification-setup-title"
-            aria-describedby="notification-setup-description"
-            className="w-full max-w-md overflow-hidden rounded-2xl bg-white shadow-2xl"
-          >
+          <div className="mx-auto w-full max-w-md rounded-2xl border border-[#E5E7EB] bg-white p-4 shadow-2xl">
 
-            {/* ================================================================
-               MODAL HEADER
-            ================================================================= */}
+            <button
+              type="button"
+              onClick={enableAlerts}
+              className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#9D0A0E] px-4 py-3.5 text-base font-bold text-white shadow-sm transition hover:bg-[#82080B] active:scale-[0.99]"
+            >
+              <BellRing
+                size={18}
+                aria-hidden="true"
+              />
+              Tap to enable alerts
+            </button>
 
-            <div className="px-6 pt-7">
+            <p className="mt-2 text-center text-xs leading-5 text-[#6B7280]">
+              {vibrationSupported
+                ? "We'll vibrate your phone, play a sound"
+                : "We'll play a sound, flash the screen"}
+              {canNotify() ? ' and send a notification' : ''} when
+              it&rsquo;s your turn.
+            </p>
 
-              <div className="mx-auto flex h-20 w-20 items-center justify-center">
-
-                <Logo
-                  src={branding.logo}
-                  size="xxl"
-                  alt={branding.systemName}
-                  className="max-w-full"
-                />
-
-              </div>
-
-              <h2
-                id="notification-setup-title"
-                className="mt-5 text-center text-xl font-bold text-[#1F2937]"
-              >
-                Stay Updated
-              </h2>
-
-              <p
-                id="notification-setup-description"
-                className="mt-2 text-center text-sm leading-6 text-[#6B7280]"
-              >
-                Allow {branding.systemName} to notify you when
-                your queue number is called.
-              </p>
-
-            </div>
-
-            {/* ================================================================
-               ALERT FEATURES
-            ================================================================= */}
-
-            <div className="space-y-3 px-6 pt-6">
-
-              {/* Browser Notifications */}
-
-              <div className="rounded-xl border border-[#E5E7EB] bg-[#F8FAFC] p-4">
-
-                <div className="flex items-start gap-3">
-
-                  <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-white shadow-sm">
-
-                    <BellRing
-                      size={18}
-                      className="text-[#9D0A0E]"
-                    />
-
-                  </div>
-
-                  <div className="min-w-0">
-
-                    <p className="text-sm font-semibold text-[#1F2937]">
-                      Browser Notifications
-                    </p>
-
-                    <p className="mt-1 text-xs leading-5 text-[#6B7280]">
-                      Receive an alert when it is
-                      your turn, even while viewing
-                      another browser tab.
-                    </p>
-
-                  </div>
-
-                </div>
-
-              </div>
-
-              {/* Vibration */}
-
-              <div className="rounded-xl border border-[#E5E7EB] bg-[#F8FAFC] p-4">
-
-                <div className="flex items-start gap-3">
-
-                  <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-white shadow-sm">
-
-                    <span
-                      className="text-lg"
-                      aria-hidden="true"
-                    >
-                      📳
-                    </span>
-
-                  </div>
-
-                  <div className="min-w-0">
-
-                    <p className="text-sm font-semibold text-[#1F2937]">
-                      Vibration Alerts
-                    </p>
-
-                    <p className="mt-1 text-xs leading-5 text-[#6B7280]">
-
-                      {vibrationSupported
-                        ? 'Your browser supports vibration. We will request vibration when your queue number is called.'
-                        : 'Vibration is not available in this browser. You can still receive sound and notification alerts.'}
-
-                    </p>
-
-                  </div>
-
-                </div>
-
-              </div>
-
-            </div>
-
-            {/* ================================================================
-               DEVICE NOTE
-            ================================================================= */}
-
-            <div className="px-6 pt-4">
-
-              <p className="text-center text-[11px] leading-5 text-[#9CA3AF]">
-
-                Vibration is controlled by your
-                browser and device settings. If
-                vibration does not work, make sure
-                your device is not in a mode that
-                disables vibration.
-
-              </p>
-
-            </div>
-
-            {/* ================================================================
-               ACTION BUTTONS
-            ================================================================= */}
-
-            <div className="px-6 pb-6 pt-5">
-
-              <button
-                type="button"
-                onClick={enableNotifications}
-                className="w-full rounded-xl bg-[#9D0A0E] px-4 py-3 text-sm font-bold text-white shadow-sm transition hover:bg-[#82080B] active:scale-[0.99]"
-              >
-                Enable Alerts
-              </button>
-
-              <button
-                type="button"
-                onClick={continueWithoutNotifications}
-                className="mt-3 w-full rounded-xl px-4 py-2.5 text-sm font-medium text-[#6B7280] transition hover:bg-[#F3F4F6] hover:text-[#1F2937]"
-              >
-                Continue without alerts
-              </button>
-
-            </div>
+            <button
+              type="button"
+              onClick={dismissAlerts}
+              className="mt-1 w-full rounded-lg py-1.5 text-xs font-medium text-[#6B7280] hover:text-[#1F2937]"
+            >
+              Not now
+            </button>
 
           </div>
 
         </div>
+
+      )}
+
+      {!previewMode && alertsChoice === 'enabled' && !pageTapped && (
+
+        <button
+          type="button"
+          onClick={() => setPageTapped(true)}
+          className="fixed inset-x-0 bottom-4 z-[90] mx-auto flex w-max max-w-[calc(100%-2rem)] items-center gap-2 rounded-full bg-[#1F2937] px-4 py-2.5 text-xs font-semibold text-white shadow-lg"
+        >
+          <BellRing
+            size={14}
+            aria-hidden="true"
+          />
+          Tap here to turn your alerts on
+        </button>
+
+      )}
+
+      {/* ======================================================================
+         FULL-SCREEN FLASH WHEN CALLED
+      ========================================================================== */}
+
+      {flashing && (
+
+        <div
+          aria-hidden="true"
+          className="pointer-events-none fixed inset-0 z-[80] bg-[#9D0A0E]/40 motion-safe:animate-pulse"
+        />
 
       )}
 
@@ -1229,7 +852,10 @@ export default function TrackerPage() {
 
       {turnNotification && (
 
-        <div className="fixed left-1/2 top-4 z-[100] w-[calc(100%-2rem)] max-w-md -translate-x-1/2">
+        <div
+          role="alert"
+          className="fixed left-1/2 top-4 z-[100] w-[calc(100%-2rem)] max-w-md -translate-x-1/2"
+        >
 
           <div className="flex items-center gap-3 rounded-xl border border-[#E5E7EB] bg-white px-4 py-3 shadow-lg">
 

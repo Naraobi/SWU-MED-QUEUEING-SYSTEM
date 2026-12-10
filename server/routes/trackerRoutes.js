@@ -1,6 +1,7 @@
 const express = require("express");
 const router = express.Router();
 const pool = require("../config/mysql");
+const { estimateForTicket } = require("../services/waitTimeEstimator");
 
 
 router.get("/:queueId", async (req, res) => {
@@ -288,31 +289,13 @@ if (ticket.counter_id) {
         : null;
 
 // ============================================================
-// 6. ESTIMATED WAIT
+// 6. ESTIMATED WAIT (this patient's own, from waitTimeEstimator)
 // ============================================================
 
-const avgServiceMinutes = prediction
-  ? Number(
-      prediction.avg_service_minutes
-    ) || 0
-  : 0;
-
-const activeStaffCount = prediction
-  ? Number(
-      prediction.active_staff_count
-    ) || 0
-  : 0;
-
-const effectiveStaffCount =
-  Math.max(activeStaffCount, 1);
+const ownEstimate = await estimateForTicket(ticket.queue_id);
 
 const estimatedWaitMinutes =
-  peopleAhead > 0 && avgServiceMinutes > 0
-    ? (
-        peopleAhead *
-        avgServiceMinutes
-      ) / effectiveStaffCount
-    : 0;
+  ownEstimate ? ownEstimate.estimatedWaitMinutes : 0;
 
     // ============================================================
     // 7. AI PRIORITY COUNT

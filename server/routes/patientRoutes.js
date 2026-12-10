@@ -8,6 +8,10 @@ const router = express.Router();
 const {
   triggerQueuePrediction,
 } = require("../services/queueTicketService");
+const {
+  estimateForTicket,
+  getDepartmentSnapshot,
+} = require("../services/waitTimeEstimator");
 
 router.get("/departments/:kioskId", async (req, res) => {
   const { kioskId } = req.params;
@@ -851,6 +855,9 @@ router.get(
           ? predictionRows[0]
           : null;
 
+      const ownEstimate =
+        await estimateForTicket(ticket.queue_id);
+
 
       /*
       |--------------------------------------------------------------------------
@@ -864,12 +871,10 @@ router.get(
         data: {
           ...ticket,
 
-          // AI estimated waiting time
+          // This ticket's own estimate (people ahead of it, not the whole queue)
           estimated_waiting_minutes:
-            prediction
-              ? Number(
-                  prediction.predicted_waiting_time
-                )
+            ownEstimate
+              ? ownEstimate.estimatedWaitMinutes
               : 0,
 
           // AI prediction information
@@ -967,95 +972,59 @@ router.get(
 
     try {
 
-      const [rows] =
-        await pool.query(
-          `
-          SELECT
-            COUNT(*) AS waiting_count
-          FROM queue_ticket
-          WHERE department_id = ?
-            AND status = 'waiting'
-            AND issued_at >= CURDATE()
-            AND issued_at < DATE_ADD(
-              CURDATE(),
-              INTERVAL 1 DAY
-            )
-          `,
-          [departmentId]
-        );
-
       /*
-        How long this department actually takes to serve one
-        patient, measured over the last two weeks rather than
-        today alone — first thing in the morning there are no
-        completed tickets yet, and a single outlier would swing
-        a same-day average wildly.
+        ?queueId=<id> gives that ticket's own estimate (people ahead of
+        it, priority first). Without it, the estimate is for a new
+        ticket joining the back of the queue now.
       */
-      const [serviceRows] =
-        await pool.query(
-          `
-          SELECT
-            AVG(
-              TIMESTAMPDIFF(
-                SECOND,
-                service_began_at,
-                completed_at
-              ) / 60
-            ) AS average_service_minutes
-          FROM queue_ticket
-          WHERE department_id = ?
-            AND status = 'completed'
-            AND service_began_at IS NOT NULL
-            AND completed_at IS NOT NULL
-            AND completed_at >= DATE_SUB(
-              CURDATE(),
-              INTERVAL 14 DAY
-            )
-          `,
-          [departmentId]
-        );
+      const queueId =
+        typeof req.query.queueId === "string"
+          ? req.query.queueId
+          : "";
 
-      /*
-        Counters serve in parallel, so a queue of 20 in front of
-        4 open counters is not 20 service slots of waiting.
-      */
-      const [counterRows] =
-        await pool.query(
-          `
-          SELECT
-            COUNT(*) AS active_counters
-          FROM counter
-          WHERE department_id = ?
-            AND status = 'active'
-          `,
-          [departmentId]
-        );
+      const ticketEstimate = queueId
+        ? await estimateForTicket(queueId)
+        : null;
 
-      const averageServiceMinutes =
-        Number(
-          serviceRows[0]?.average_service_minutes
-        ) || 0;
+      const snapshot =
+        ticketEstimate &&
+        String(ticketEstimate.snapshot.department_id) ===
+          String(departmentId)
+          ? ticketEstimate.snapshot
+          : await getDepartmentSnapshot(departmentId);
+
+      if (!snapshot) {
+        return res.status(404).json({
+          success: false,
+          message: "Department not found.",
+        });
+      }
+
+      const ownEstimate =
+        ticketEstimate &&
+        ticketEstimate.snapshot === snapshot
+          ? ticketEstimate
+          : null;
 
       return res.json({
         success: true,
 
         data: {
-          waiting_count:
-            Number(
-              rows[0]?.waiting_count
-            ) || 0,
+          waiting_count: snapshot.queue_length,
 
           average_service_minutes:
-            averageServiceMinutes > 0
-              ? Number(
-                  averageServiceMinutes.toFixed(2)
-                )
-              : null,
+            snapshot.avg_service_minutes,
 
           active_counters:
-            Number(
-              counterRows[0]?.active_counters
-            ) || 0,
+            snapshot.active_staff_count,
+
+          people_ahead: ownEstimate
+            ? ownEstimate.waitingAhead
+            : snapshot.queue_length,
+
+          estimated_wait_minutes: ownEstimate
+            ? ownEstimate.estimatedWaitMinutes
+            : snapshot.predicted_waiting_time,
         },
       });
 

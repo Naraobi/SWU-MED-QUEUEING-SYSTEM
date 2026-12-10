@@ -1,9 +1,14 @@
 const pool = require("../config/mysql");
 const { db } = require("../config/firebase");
+const { scheduleRecalculation } = require("./waitTimeEstimator");
 
-const N8N_QUEUE_PREDICTION_WEBHOOK =
-  process.env.N8N_QUEUE_PREDICTION_WEBHOOK ||
-  "https://swu-med-n8n.onrender.com/webhook/queue-prediction";
+// Wait-time prediction now runs in this backend (services/waitTimeEstimator.js).
+// N8N_QUEUE_PREDICTION_WEBHOOK is still accepted so old .env files work, but is ignored.
+console.log(
+  process.env.N8N_QUEUE_PREDICTION_WEBHOOK
+    ? "[WAIT ESTIMATOR] n8n is disabled; N8N_QUEUE_PREDICTION_WEBHOOK is set but ignored."
+    : "[WAIT ESTIMATOR] n8n is disabled; wait times are calculated by the backend."
+);
 
 // ============================================================
 // SYNC QUEUE TICKET TO FIREBASE
@@ -103,130 +108,35 @@ async function syncQueueTicketToFirebase(queueId) {
 }
 
 // ============================================================
-// TRIGGER AI QUEUE PREDICTION
+// RECALCULATE WAIT-TIME PREDICTION
 // ============================================================
+//
+// Called after every queue change (created, called, started, completed,
+// skipped, reset), after the change is committed. Never throws: a failed
+// estimate must not break the queue action.
 
 async function triggerQueuePrediction(eventType, queueId) {
-  if (!eventType) {
-    throw new Error(
-      "Queue prediction event type is required."
-    );
-  }
-
-  if (!queueId) {
-    throw new Error(
-      "Queue ID is required for queue prediction."
-    );
-  }
-
-  const controller = new AbortController();
-
-  // Prevent a slow/unavailable n8n server from blocking
-  // the hospital queue operation.
-  const timeout = setTimeout(() => {
-    controller.abort();
-  }, 5000);
-
   try {
-    console.log(
-      `[AI TRIGGER] Sending prediction request`,
-      {
-        event: eventType,
-        queue_id: queueId,
-        webhook: N8N_QUEUE_PREDICTION_WEBHOOK,
-        timestamp: new Date().toISOString(),
-      }
+    if (!queueId) return { success: false, event: eventType };
+
+    const [rows] = await pool.query(
+      "SELECT department_id FROM queue_ticket WHERE queue_id = ? LIMIT 1",
+      [queueId]
     );
 
-    const response = await fetch(
-      N8N_QUEUE_PREDICTION_WEBHOOK,
-      {
-        method: "POST",
+    if (rows.length === 0) return { success: false, event: eventType };
 
-        headers: {
-          "Content-Type": "application/json",
-        },
+    await scheduleRecalculation(rows[0].department_id);
 
-        body: JSON.stringify({
-          event: eventType,
-          queue_id: queueId,
-        }),
-
-        signal: controller.signal,
-      }
-    );
-
-    // Show exactly what n8n returned
-    console.log(
-      `[AI TRIGGER] n8n responded`,
-      {
-        event: eventType,
-        queue_id: queueId,
-        status: response.status,
-        ok: response.ok,
-      }
-    );
-
-    if (!response.ok) {
-      throw new Error(
-        `n8n webhook returned HTTP ${response.status}.`
-      );
-    }
-
-    let result = null;
-
-    try {
-      result = await response.json();
-    } catch {
-      // n8n may return an empty or non-JSON response.
-      // The webhook request itself was still successful.
-    }
-
-    console.log(
-      `[AI TRIGGER] SUCCESS`,
-      {
-        event: eventType,
-        queue_id: queueId,
-      }
-    );
-
-    return {
-      success: true,
-      event: eventType,
-      queue_id: queueId,
-      result,
-    };
-
+    return { success: true, event: eventType, queue_id: queueId };
   } catch (error) {
-
-    if (error.name === "AbortError") {
-      console.error(
-        `[AI TRIGGER] TIMEOUT`,
-        {
-          event: eventType,
-          queue_id: queueId,
-        }
-      );
-    } else {
-      console.error(
-        `[AI TRIGGER] FAILED`,
-        {
-          event: eventType,
-          queue_id: queueId,
-          error: error.message,
-        }
-      );
-    }
-
-    return {
-      success: false,
+    console.error("[WAIT ESTIMATOR] Trigger failed", {
       event: eventType,
       queue_id: queueId,
       error: error.message,
-    };
+    });
 
-  } finally {
-    clearTimeout(timeout);
+    return { success: false, event: eventType, queue_id: queueId, error: error.message };
   }
 }
 

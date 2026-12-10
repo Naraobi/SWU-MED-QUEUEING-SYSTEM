@@ -302,6 +302,14 @@ function getEstimatedWaitMinutes({
   );
 }
 
+// The backend's estimate (waitTimeEstimator.js) when it sent one; null otherwise.
+function readServerEstimate(waitingData) {
+  const minutes = Number(waitingData?.estimated_wait_minutes);
+  return waitingData?.estimated_wait_minutes != null && Number.isFinite(minutes)
+    ? Math.max(0, Math.round(minutes))
+    : null;
+}
+
 function withEstimatedWait(service, waiting) {
   if (!service) {
     return service;
@@ -2383,6 +2391,7 @@ export default function PatientView({
               let waiting = 0;
               let averageServiceMinutes = 0;
               let activeCounters = 0;
+              let serverEstimate = null;
 
               if (
                 isDepartmentActive(
@@ -2409,6 +2418,9 @@ export default function PatientView({
                     Number(
                       waitingData?.active_counters
                     ) || 0;
+
+                  serverEstimate =
+                    readServerEstimate(waitingData);
                 } catch (error) {
                   console.warn(
                     `Unable to get waiting count for ${department.name}:`,
@@ -2438,6 +2450,7 @@ export default function PatientView({
                 waiting,
 
                 estMin:
+                  serverEstimate ??
                   getEstimatedWaitMinutes({
                     waiting,
                     averageServiceMinutes,
@@ -2799,27 +2812,41 @@ try {
       --------------------------------------------- */
 
       try {
+        // Ask for this ticket's own estimate (offline tickets have no server id yet).
         const waitingData =
           await getWaitingCount(
-            service.department_id
+            service.department_id,
+            result.pending_sync ? undefined : result.queue_id
           );
+
+        const peopleAhead = Number(waitingData?.people_ahead);
 
         const latestWaiting =
-          Math.max(
-            0,
-            (
-              Number(
-                waitingData?.waiting_count
-              ) || 0
-            ) - 1
-          );
+          !result.pending_sync && Number.isFinite(peopleAhead)
+            ? Math.max(0, peopleAhead)
+            : Math.max(
+                0,
+                (
+                  Number(
+                    waitingData?.waiting_count
+                  ) || 0
+                ) - 1
+              );
+
+        const serverEstimate =
+          result.pending_sync ? null : readServerEstimate(waitingData);
 
         setService(
-          (current) =>
-            withEstimatedWait(
+          (current) => {
+            const next = withEstimatedWait(
               current,
               latestWaiting
-            )
+            );
+
+            return next && serverEstimate !== null
+              ? { ...next, estMin: serverEstimate }
+              : next;
+          }
         );
       } catch (error) {
         console.warn(
