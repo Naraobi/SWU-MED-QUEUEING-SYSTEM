@@ -136,32 +136,43 @@ function readTicketQrDataUrl() {
   return `data:image/svg+xml;base64,${btoa(markup)}`;
 }
 
-// 58mm paper, 48mm printable; inline styles only, black on white.
+// VOZY P50: 58mm paper, 48mm printable at 203 dpi. Physical units only (mm/pt) so it
+// prints at true size; everything black on solid white (transparency prints as black).
+function queueNumberPt(queueNumber) {
+  // Arial bold digits ~0.6em: 6 chars fit 44mm at 34pt, 7 at 30pt, longer needs 26pt.
+  const length = String(queueNumber ?? '').length;
+  if (length <= 6) return 34;
+  if (length <= 7) return 30;
+  return 26;
+}
+
 function buildTicketHtml({ kiosk, service, queueType, queueNumber }) {
   const now = new Date();
-  const date = now.toLocaleDateString(undefined, { month: 'long', day: '2-digit', year: 'numeric' });
-  const time = now.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  // Numeric date keeps date + time on one line at 12pt.
+  const date = now.toLocaleDateString('en-US', { month: '2-digit', day: '2-digit', year: 'numeric' });
+  const time = now.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
   const qr = readTicketQrDataUrl();
   const queueLabel = queueType?.key === 'priority' ? 'PRIORITY' : 'REGULAR';
-  const rule = '<div style="border-top:2px dashed #000;margin:8px 0"></div>';
+  const text = 'color:#000;background:#fff;font-weight:bold;margin:0;line-height:1.1;';
+  const rule = '<div style="border-top:0.4mm solid #000;background:#fff;margin:1mm 0"></div>';
 
-  return `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>@page{size:58mm auto;margin:0}</style></head>`
-    + `<body style="margin:0;padding:0;background:#fff;color:#000;font-family:Arial,Helvetica,sans-serif;text-align:center">`
-    + `<div style="width:100%;max-width:48mm;margin:0 auto;padding:2mm 0">`
-    + `<div style="font-size:22px;font-weight:bold">SWUMed</div>`
-    + `<div style="font-size:15px;font-weight:bold;margin-top:4px">${escapeHtml(kiosk?.name)}</div>`
-    + (service?.name && service.name !== kiosk?.name ? `<div style="font-size:14px">${escapeHtml(service.name)}</div>` : '')
+  return `<!doctype html><html style="width:48mm;margin:0;padding:0;background:#fff"><head><meta charset="utf-8">`
+    + `<style>@page{size:58mm auto;margin:0}*{box-sizing:border-box}</style></head>`
+    + `<body style="width:48mm;margin:0;padding:0 2mm 8mm 2mm;box-sizing:border-box;background:#fff;color:#000;font-family:Arial,Helvetica,sans-serif;text-align:center">`
+    + `<p style="${text}font-size:16pt;padding-top:1mm">SWUMed</p>`
+    + `<p style="${text}font-size:13pt">${escapeHtml(kiosk?.name)}</p>`
+    + (service?.name && service.name !== kiosk?.name ? `<p style="${text}font-size:13pt">${escapeHtml(service.name)}</p>` : '')
     + rule
-    + `<div style="font-size:13px;font-weight:bold;letter-spacing:1px">QUEUE NUMBER</div>`
-    + `<div style="font-size:56px;font-weight:bold;line-height:1.1">${escapeHtml(queueNumber)}</div>`
-    + `<div style="display:inline-block;border:2px solid #000;padding:2px 10px;font-size:16px;font-weight:bold;margin-top:4px">${queueLabel}</div>`
+    + `<p style="${text}font-size:12pt">QUEUE NUMBER</p>`
+    + `<p style="${text}font-size:${queueNumberPt(queueNumber)}pt;letter-spacing:0;line-height:1.05;white-space:nowrap">${escapeHtml(queueNumber)}</p>`
+    + `<p style="${text}font-size:13pt;display:inline-block;border:0.4mm solid #000;padding:0.3mm 3mm;margin-top:0.5mm">${queueLabel}</p>`
     + rule
-    + `<div style="font-size:14px">${escapeHtml(date)} &nbsp; ${escapeHtml(time)}</div>`
-    + (qr ? `<img src="${qr}" alt="" style="display:block;width:70%;margin:8px auto">` : '')
-    + `<div style="font-size:14px">Scan the QR code to track your queue.</div>`
+    + `<p style="${text}font-size:12pt">${escapeHtml(date)} ${escapeHtml(time)}</p>`
+    + (qr ? `<img src="${qr}" alt="" style="display:block;width:32mm;height:32mm;margin:1mm auto;background:#fff;image-rendering:pixelated">` : '')
+    + `<p style="${text}font-size:11pt">Scan the QR code to track your queue.</p>`
     + rule
-    + `<div style="font-size:14px">Please keep this ticket until your number is called.</div>`
-    + `</div></body></html>`;
+    + `<p style="${text}font-size:11pt">Please keep this ticket until your number is called.</p>`
+    + `</body></html>`;
 }
 
 function toBase64(bytes) {
