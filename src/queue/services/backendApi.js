@@ -98,6 +98,21 @@ export async function createDepartment(department) {
   return result.data;
 }
 
+// Read-only: service time the wait estimator is using per department
+// ({ department_id, est_time, service_minutes, sample_count, real_data_share }).
+export async function getDepartmentServiceTimes() {
+  const response = await fetch(`${API_URL}/departments/service-times`, {
+    cache: "no-store",
+  });
+  const result = await response.json();
+
+  if (!response.ok || !result.success) {
+    throw new Error(result.message || "Failed to load service times");
+  }
+
+  return result.data;
+}
+
 export async function updateDepartment(departmentId, department) {
   if (!departmentId) {
     throw new Error("Department ID is required");

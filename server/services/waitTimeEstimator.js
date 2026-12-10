@@ -347,10 +347,60 @@ async function savePrediction(snapshot) {
   }
 }
 
+// Last service time written to the log, per department. Compared against the
+// last LOGGED value so a slow drift still gets logged once it adds up.
+const loggedServiceMinutes = new Map();
+const SERVICE_LOG_THRESHOLD_MINUTES = 0.5;
+
+function logServiceTimeChange(snapshot) {
+  const key = String(snapshot.department_id);
+  const previous = loggedServiceMinutes.get(key);
+  const current = snapshot.avg_service_minutes;
+
+  if (previous === undefined) {
+    loggedServiceMinutes.set(key, current); // first value since server start
+    return;
+  }
+
+  if (Math.abs(current - previous) > SERVICE_LOG_THRESHOLD_MINUTES) {
+    loggedServiceMinutes.set(key, current);
+    console.log(
+      `[WAIT ESTIMATOR] ${snapshot.department}: service time ${previous.toFixed(2)} -> ${current.toFixed(2)} min (n=${snapshot.sample_count}, est_time=${snapshot.est_time})`
+    );
+  }
+}
+
 async function recalculateDepartment(departmentId) {
   const snapshot = await getDepartmentSnapshot(departmentId);
-  if (snapshot) await savePrediction(snapshot);
+  if (snapshot) {
+    logServiceTimeChange(snapshot);
+    await savePrediction(snapshot);
+  }
   return snapshot;
+}
+
+// Read-only: the service time each department is using right now, for the
+// SuperAdmin settings screen. realDataShare = n / (k + n), 0..1.
+async function getServiceTimes() {
+  const [departments] = await pool.query(
+    "SELECT department_id, name, est_time FROM department ORDER BY name"
+  );
+
+  return Promise.all(
+    departments.map(async (department) => {
+      const service = await getServiceTime(department.department_id, department.est_time);
+      return {
+        department_id: department.department_id,
+        name: department.name,
+        est_time: service.estTime,
+        service_minutes: Number(service.minutes.toFixed(2)),
+        sample_count: service.sampleCount,
+        real_data_share: Number(
+          (service.sampleCount / (BLEND_WEIGHT_K + service.sampleCount)).toFixed(2)
+        ),
+      };
+    })
+  );
 }
 
 // One recalculation per department at a time; bursts (e.g. a reset of 30
@@ -410,4 +460,5 @@ module.exports = {
   recalculateDepartment,
   scheduleRecalculation,
   refreshIfStale,
+  getServiceTimes,
 };

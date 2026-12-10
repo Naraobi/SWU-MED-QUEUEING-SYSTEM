@@ -452,6 +452,10 @@ void refreshIfStale(ticket.department_id);
         // Same estimate in seconds (min 30 while waiting, 0 once called).
         estimatedWaitSeconds,
 
+        // Tickets still WAITING ahead (drops as soon as one is called).
+        waitingAhead:
+          ownEstimate ? ownEstimate.waitingAhead : 0,
+
         totalAheadAtIssue,
 
         progressPct,

@@ -8,7 +8,10 @@ const {
   deleteDepartment,
   resetDepartments,
 } = require("../services/departmentService");
-const { scheduleRecalculation } = require("../services/waitTimeEstimator");
+const {
+  scheduleRecalculation,
+  getServiceTimes,
+} = require("../services/waitTimeEstimator");
 
 const {
   authenticateRequest,
@@ -38,6 +41,28 @@ router.get("/", async (req, res) => {
       success: false,
       message: "Failed to retrieve departments",
       error: error.message,
+    });
+  }
+});
+
+
+/*
+|--------------------------------------------------------------------------
+| SERVICE TIMES IN USE (read-only)
+|--------------------------------------------------------------------------
+| GET /api/departments/service-times
+| The blended service time the wait estimator uses per department, and how
+| many real visits it is based on. Must stay above "/:id".
+*/
+router.get("/service-times", async (_req, res) => {
+  try {
+    res.set("Cache-Control", "no-store");
+    res.json({ success: true, data: await getServiceTimes() });
+  } catch (error) {
+    console.error("GET SERVICE TIMES ERROR:", error);
+    res.status(500).json({
+      success: false,
+      message: "Failed to load service times",
     });
   }
 });

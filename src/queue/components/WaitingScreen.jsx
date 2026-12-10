@@ -7,10 +7,21 @@ import {
   RefreshCw,
 } from 'lucide-react'
 import TrackerShell from './TrackerShell.jsx'
-import { formatWait, readWaitSeconds } from '../utils/formatWait'
+import {
+  SERVER_MIN_WAIT_SECONDS,
+  formatCountdown,
+  nextCallTarget,
+  readWaitSeconds,
+} from '../utils/formatWait'
 
-// Same floor as the backend: a waiting ticket never shows less than this.
-const MIN_WAIT_SECONDS = 30
+function readStoredTarget(key) {
+  try {
+    const stored = key ? JSON.parse(localStorage.getItem(key) || 'null') : null
+    return stored && Number.isFinite(stored.time) ? stored : null
+  } catch {
+    return null
+  }
+}
 
 export default function WaitingScreen({ ticket }) {
   /*
@@ -18,11 +29,14 @@ export default function WaitingScreen({ ticket }) {
    * ESTIMATED WAIT COUNTDOWN
    * ============================================================
    *
-   * The server's estimate (estimatedWaitSeconds) is live, so each poll
-   * simply replaces it. Between polls the display counts down once a
-   * second from the moment that poll arrived (ticket.receivedAt), then
-   * the next poll corrects it.
+   * The client keeps an "estimated call time" and counts down to it every
+   * second. A poll only moves it when something real changed (see
+   * nextCallTarget), so the countdown does not jump back up every 5 s.
+   * Kept in localStorage per ticket so reloading the page continues it.
    */
+
+  const ticketId = ticket.queueId || ticket.queue_id || null
+  const storageKey = ticketId ? `swumed_tracker_call_target_${ticketId}` : null
 
   const [now, setNow] = useState(() => Date.now())
 
@@ -31,20 +45,42 @@ export default function WaitingScreen({ ticket }) {
     return () => clearInterval(timer)
   }, [])
 
-  const serverSeconds =
-    readWaitSeconds(
-      ticket.estimatedWaitSeconds,
-      ticket.estimatedWaitMinutes
-    ) ?? MIN_WAIT_SECONDS
+  const [target, setTarget] = useState(() => readStoredTarget(storageKey))
 
-  const elapsedSeconds = ticket.receivedAt
-    ? Math.max(0, Math.floor((now - ticket.receivedAt) / 1000))
-    : 0
+  const activeStatus = String(ticket.status || '').toLowerCase()
 
-  // While still waiting, never show less than the server's 30-second floor.
+  const poll = {
+    serverSeconds:
+      readWaitSeconds(
+        ticket.estimatedWaitSeconds,
+        ticket.estimatedWaitMinutes
+      ) ?? SERVER_MIN_WAIT_SECONDS,
+    // waitingAhead drops as soon as someone ahead is called; peopleAhead
+    // only when they finish. Either is a real change.
+    ahead: `${ticket.waitingAhead ?? ''}/${ticket.peopleAhead ?? ''}`,
+    status: activeStatus,
+    receivedAt: ticket.receivedAt ?? now,
+  }
+
+  // Adjusting state from new props during render (React's documented pattern);
+  // only updates when the target really moves, so it settles in one pass.
+  const nextTarget = nextCallTarget(target, poll)
+  if (nextTarget !== target) {
+    setTarget(nextTarget)
+  }
+
+  useEffect(() => {
+    if (!storageKey || !target) return
+    try {
+      localStorage.setItem(storageKey, JSON.stringify(target))
+    } catch {
+      // Private mode: the countdown still works, it just restarts on reload.
+    }
+  }, [storageKey, target])
+
   const remainingSeconds = Math.max(
-    MIN_WAIT_SECONDS,
-    serverSeconds - elapsedSeconds
+    0,
+    Math.ceil(((nextTarget?.time ?? now) - now) / 1000)
   )
 
   /*
@@ -106,12 +142,12 @@ export default function WaitingScreen({ ticket }) {
    * ============================================================
    */
 
-  const activeStatus = String(ticket.status || '').toLowerCase()
-
   const estimatedWaitText =
     activeStatus === 'called' || activeStatus === 'serving'
       ? "It's your turn"
-      : formatWait(remainingSeconds)
+      : remainingSeconds > 0
+        ? formatCountdown(remainingSeconds)
+        : 'Any moment now'
 
   return (
     <TrackerShell
@@ -199,9 +235,20 @@ export default function WaitingScreen({ ticket }) {
             Estimated Wait
           </p>
 
-          <p className="mt-1 text-xl font-bold whitespace-nowrap text-[#1F2937]">
+          {/* role="timer" is not announced every second by screen readers. */}
+          <p
+            role="timer"
+            aria-label={`Estimated wait ${estimatedWaitText}`}
+            className="mt-1 text-xl font-bold tabular-nums whitespace-nowrap text-[#1F2937]"
+          >
             {estimatedWaitText}
           </p>
+
+          {remainingSeconds > 0 && activeStatus === 'waiting' && (
+            <p className="mt-0.5 text-[10px] text-[#9CA3AF]">
+              min : sec, estimated
+            </p>
+          )}
         </div>
       </div>
 

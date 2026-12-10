@@ -10,13 +10,37 @@ import {
   Check,
 } from 'lucide-react';
 
-import { getDepartments, updateDepartment } from '../../services/backendApi';
+import {
+  getDepartments,
+  getDepartmentServiceTimes,
+  updateDepartment,
+} from '../../services/backendApi';
 import { useLanguage } from '../../services/language';
 
 const MIN_MINUTES = 1;
 const MAX_MINUTES = 480;
 // Default estimated transaction time, same as the backend (departmentService.js).
 const DEFAULT_MINUTES = 5;
+
+/*
+ * What the wait estimator actually uses: the set time blended with real
+ * visits, (k * set time + n * real average) / (k + n). realDataShare = n / (k + n).
+ */
+function describeServiceTime(info) {
+  if (!info) return null;
+  const minutes = Number(info.service_minutes);
+  const n = Number(info.sample_count) || 0;
+  const basis =
+    n === 0
+      ? 'set time only'
+      : Number(info.real_data_share) >= 0.5
+        ? 'mostly real data'
+        : 'mostly set time';
+  return {
+    value: `${Number.isFinite(minutes) ? minutes.toFixed(1) : '–'} min`,
+    detail: `${n} ${n === 1 ? 'visit' : 'visits'} · ${basis}`,
+  };
+}
 
 function clampMinutes(value) {
   const number = Math.round(Number(value));
@@ -195,6 +219,20 @@ export default function EstimatedTransactionTime() {
 const [showAdd, setShowAdd] = useState(false);
 const [adding, setAdding] = useState(false);
 const [addError, setAddError] = useState('');
+// department_id -> service time in use; empty if the endpoint is unavailable.
+const [serviceTimes, setServiceTimes] = useState(() => new Map());
+
+const loadServiceTimes = useCallback(async () => {
+  try {
+    const list = await getDepartmentServiceTimes();
+    setServiceTimes(
+      new Map((list || []).map((item) => [String(item.department_id), item]))
+    );
+  } catch (error) {
+    // Optional information: the settings still work without it.
+    console.warn('Could not load service times in use:', error);
+  }
+}, []);
 
 const load = useCallback(async () => {
   setLoading(true);
@@ -250,7 +288,8 @@ const load = useCallback(async () => {
 
   useEffect(() => {
     load();
-  }, [load]);
+    loadServiceTimes();
+  }, [load, loadServiceTimes]);
 
   const dirty = useMemo(() => {
     if (rows.length !== baseline.length) return true;
@@ -310,6 +349,8 @@ async function handleSave() {
 
     setSavedAt(new Date());
     setEditingId(null);
+    // A new set time changes the blended time in use.
+    loadServiceTimes();
   } catch (error) {
     setSaveError(
       error?.message || t('sa.est.saveFailed')
@@ -331,6 +372,7 @@ async function handleAdd({ departmentId, minutes }) {
 
     // Refresh the displayed department estimates after saving.
     await load();
+    loadServiceTimes();
   } catch (error) {
     setAddError(
       error?.message || 'Failed to save the estimated time.'
@@ -445,7 +487,7 @@ async function handleAdd({ departmentId, minutes }) {
         )}
 
         <div className="mt-3 overflow-x-auto">
-          <table className="w-full min-w-[560px] border-collapse text-left">
+          <table className="w-full min-w-[680px] border-collapse text-left">
             <thead>
               <tr className="border-b border-[#E5E7EB] bg-[#F8F9FA]">
                 <th className="px-4 py-2.5 text-xs font-semibold uppercase tracking-wide text-[#9CA3AF]">
@@ -457,6 +499,12 @@ async function handleAdd({ departmentId, minutes }) {
                 <th className="px-4 py-2.5 text-xs font-semibold uppercase tracking-wide text-[#9CA3AF]">
                   {t('sa.est.column')}
                 </th>
+                <th
+                  className="px-4 py-2.5 text-xs font-semibold uppercase tracking-wide text-[#9CA3AF]"
+                  title="The set time blended with real completed visits (1 min to 4 h). The more visits, the more it follows real data."
+                >
+                  Currently used
+                </th>
                 <th className="px-4 py-2.5 text-xs font-semibold uppercase tracking-wide text-[#9CA3AF]">
                   {t('sa.est.action')}
                 </th>
@@ -467,7 +515,7 @@ async function handleAdd({ departmentId, minutes }) {
               {loading && (
                 <tr>
                   <td
-                    colSpan={4}
+                    colSpan={5}
                     className="px-4 py-10 text-center text-xs text-[#9CA3AF]"
                   >
                     {t('sa.est.loading')}
@@ -478,7 +526,7 @@ async function handleAdd({ departmentId, minutes }) {
               {!loading && shown.length === 0 && (
                 <tr>
                   <td
-                    colSpan={4}
+                    colSpan={5}
                     className="px-4 py-10 text-center text-xs text-[#9CA3AF]"
                   >
                     {rows.length === 0 ? t('sa.est.empty') : t('sa.est.noMatch')}
@@ -532,6 +580,26 @@ async function handleAdd({ departmentId, minutes }) {
                             {t('sa.est.min')}
                           </span>
                         </div>
+                      </td>
+
+                      <td className="px-4 py-3">
+                        {(() => {
+                          const used = describeServiceTime(
+                            serviceTimes.get(row.departmentId)
+                          );
+                          return used ? (
+                            <div>
+                              <p className="text-sm font-semibold text-[#1F2937]">
+                                {used.value}
+                              </p>
+                              <p className="text-[11px] text-[#6B7280]">
+                                {used.detail}
+                              </p>
+                            </div>
+                          ) : (
+                            <span className="text-xs text-[#9CA3AF]">–</span>
+                          );
+                        })()}
                       </td>
 
                       <td className="px-4 py-3">

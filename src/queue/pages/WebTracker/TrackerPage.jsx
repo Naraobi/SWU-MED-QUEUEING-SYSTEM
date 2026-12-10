@@ -50,8 +50,11 @@ const PREVIEW_STATUS = {
   completed: 'completed',
 }
 
-function buildPreviewTicket(mode, regular) {
+function buildPreviewTicket(mode, regular, receivedAt) {
   return {
+    // Fixed per page load so the preview countdown runs like a real poll.
+    receivedAt,
+
     status: PREVIEW_STATUS[mode],
 
     queueNumber:
@@ -109,11 +112,14 @@ export default function TrackerPage() {
       ? params.get('preview')
       : null
 
+  const [pageLoadedAt] = useState(() => Date.now())
+
   const previewTicket =
     previewMode
       ? buildPreviewTicket(
           previewMode,
-          params.get('type') === 'regular'
+          params.get('type') === 'regular',
+          pageLoadedAt
         )
       : null
 
