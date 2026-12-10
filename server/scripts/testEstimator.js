@@ -14,6 +14,7 @@ const assert = require("assert");
 const pool = require("../config/mysql");
 const {
   estimateWaitMinutes,
+  pickServiceMinutes,
   getDepartmentSnapshot,
   estimateForTicket,
   recalculateDepartment,
@@ -32,6 +33,33 @@ function checkFormula() {
   // Garbage in never gives NaN or a negative number.
   assert.strictEqual(e({ waitingAhead: NaN, avgServiceMinutes: undefined, activeStaffCount: null }), 0);
   assert.strictEqual(e({ waitingAhead: -5, avgServiceMinutes: -3, activeStaffCount: -1 }), 0);
+
+  // Average service time fallback chain (needs >= 3 valid visits per level).
+  const p = pickServiceMinutes;
+  assert.deepStrictEqual(
+    p({ today: { minutes: 6, count: 3 }, recent: { minutes: 9, count: 50 }, estTime: 10 }),
+    { minutes: 6, source: "today" }
+  );
+  assert.deepStrictEqual(
+    p({ today: { minutes: 6, count: 2 }, recent: { minutes: 9, count: 50 }, estTime: 10 }),
+    { minutes: 9, source: "recent" }
+  );
+  assert.deepStrictEqual(
+    p({ today: { minutes: null, count: 0 }, recent: { minutes: 4, count: 2 }, estTime: 10 }),
+    { minutes: 10, source: "est_time" }
+  );
+  assert.deepStrictEqual(p({ today: undefined, recent: undefined, estTime: null }), {
+    minutes: 5,
+    source: "default",
+  });
+  // Never below 1 minute, whatever the source.
+  assert.strictEqual(p({ today: { minutes: 0.05, count: 10 } }).minutes, 1);
+  assert.strictEqual(p({ estTime: 0.5 }).minutes, 1);
+  // MySQL returns AVG/COUNT as strings; they must still work.
+  assert.deepStrictEqual(p({ today: { minutes: "7.5000", count: "4" } }), {
+    minutes: 7.5,
+    source: "today",
+  });
   console.log("Formula checks passed.\n");
 }
 

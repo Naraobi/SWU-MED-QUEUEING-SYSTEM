@@ -16,8 +16,14 @@ const crypto = require("crypto");
 const pool = require("../config/mysql");
 
 const RECENT_DAYS = 14;
-// Durations outside this window are forgotten/abandoned tickets, not real visits.
+// Durations outside this window are test clicks (too short) or
+// forgotten/abandoned tickets (too long), not real visits.
+const MIN_VISIT_MINUTES = 1;
 const MAX_VISIT_MINUTES = 240;
+// Fewer valid visits than this is too little data to trust an average.
+const MIN_SAMPLE_SIZE = 3;
+// The average used for estimates never goes below this.
+const MIN_SERVICE_MINUTES = 1;
 // Used only when a department has no history and no est_time configured.
 const DEFAULT_SERVICE_MINUTES = 5;
 
@@ -42,6 +48,20 @@ function estimateWaitMinutes({
   return Number.isFinite(minutes) ? Math.max(0, Math.round(minutes)) : 0;
 }
 
+// Pure fallback chain: today -> recent -> est_time -> default.
+// A level is only used with at least MIN_SAMPLE_SIZE valid visits.
+function pickServiceMinutes({ today, recent, estTime }) {
+  const trusted = (sample) =>
+    Number(sample?.count) >= MIN_SAMPLE_SIZE && toMinutes(sample?.minutes) > 0;
+
+  let choice = { minutes: DEFAULT_SERVICE_MINUTES, source: "default" };
+  if (trusted(today)) choice = { minutes: toMinutes(today.minutes), source: "today" };
+  else if (trusted(recent)) choice = { minutes: toMinutes(recent.minutes), source: "recent" };
+  else if (toMinutes(estTime)) choice = { minutes: toMinutes(estTime), source: "est_time" };
+
+  return { ...choice, minutes: Math.max(MIN_SERVICE_MINUTES, choice.minutes) };
+}
+
 async function getAverageServiceMinutes(departmentId, estTime) {
   const durationSql = `TIMESTAMPDIFF(SECOND, service_began_at, completed_at) / 60`;
   const baseWhere = `
@@ -49,25 +69,22 @@ async function getAverageServiceMinutes(departmentId, estTime) {
     AND status = 'completed'
     AND service_began_at IS NOT NULL
     AND completed_at IS NOT NULL
-    AND ${durationSql} > 0
+    AND ${durationSql} >= ${MIN_VISIT_MINUTES}
     AND ${durationSql} <= ${MAX_VISIT_MINUTES}`;
 
   const [[today]] = await pool.query(
-    `SELECT AVG(${durationSql}) AS minutes FROM queue_ticket
+    `SELECT AVG(${durationSql}) AS minutes, COUNT(*) AS count FROM queue_ticket
      WHERE ${baseWhere} AND DATE(completed_at) = CURDATE()`,
     [departmentId]
   );
-  if (toMinutes(today?.minutes)) return { minutes: toMinutes(today.minutes), source: "today" };
 
   const [[recent]] = await pool.query(
-    `SELECT AVG(${durationSql}) AS minutes FROM queue_ticket
+    `SELECT AVG(${durationSql}) AS minutes, COUNT(*) AS count FROM queue_ticket
      WHERE ${baseWhere} AND completed_at >= DATE_SUB(CURDATE(), INTERVAL ${RECENT_DAYS} DAY)`,
     [departmentId]
   );
-  if (toMinutes(recent?.minutes)) return { minutes: toMinutes(recent.minutes), source: "recent" };
 
-  if (toMinutes(estTime)) return { minutes: toMinutes(estTime), source: "est_time" };
-  return { minutes: DEFAULT_SERVICE_MINUTES, source: "default" };
+  return pickServiceMinutes({ today, recent, estTime });
 }
 
 // Everything about a department's queue right now, minus any one ticket's position.
@@ -290,6 +307,7 @@ function scheduleRecalculation(departmentId) {
 
 module.exports = {
   estimateWaitMinutes,
+  pickServiceMinutes,
   getDepartmentSnapshot,
   estimateForTicket,
   recalculateDepartment,
