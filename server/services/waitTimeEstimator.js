@@ -1,8 +1,9 @@
 /*
  * Wait-time estimator. Replaces the external n8n workflow.
  *
- * Writes one ai_queue_prediction row per department per day (same columns n8n
- * used), and gives each waiting ticket its own estimate, in seconds:
+ * Keeps one ai_queue_prediction row per department, re-stamped with today's
+ * date on every save (same columns n8n used; see savePrediction), and gives
+ * each waiting ticket its own estimate, in seconds:
  *
  *   wait = (time left for everyone at a terminal now
  *           + people waiting ahead of me x service time)
@@ -286,6 +287,14 @@ function getPredictionIdColumn() {
   return predictionIdColumnPromise;
 }
 
+/*
+ * One upsert. The live table has UNIQUE `unique_department` (department_id),
+ * so a department keeps a single row that is re-stamped with today's date;
+ * the same statement also works if the key is ever (department_id, prediction_date).
+ * On a duplicate, prediction_id and generated_at are kept.
+ * Readers filter on prediction_date = CURDATE(), so a row last written on an
+ * earlier day counts as "no prediction yet" rather than as today's numbers.
+ */
 async function savePrediction(snapshot) {
   const values = [
     snapshot.queue_length,
@@ -296,40 +305,43 @@ async function savePrediction(snapshot) {
     snapshot.predicted_waiting_time,
   ];
 
-  const [updated] = await pool.query(
-    `UPDATE ai_queue_prediction SET
-       queue_length = ?, priority_count = ?, active_staff_count = ?,
-       avg_service_minutes = ?, avg_waiting_minutes = ?, predicted_waiting_time = ?,
-       updated_at = NOW()
-     WHERE department_id = ? AND prediction_date = CURDATE()`,
-    [...values, snapshot.department_id]
-  );
-  if (updated.affectedRows > 0) return;
-
   const columns = `department_id, prediction_date, queue_length, priority_count,
     active_staff_count, avg_service_minutes, avg_waiting_minutes,
     predicted_waiting_time, generated_at, updated_at`;
-  const params = [snapshot.department_id, ...values];
+
+  // Explicit parameters rather than VALUES(): deprecated in MySQL 8 and
+  // ambiguous in the INSERT ... SELECT form below.
+  const onDuplicate = `
+    ON DUPLICATE KEY UPDATE
+      prediction_date = CURDATE(),
+      queue_length = ?, priority_count = ?, active_staff_count = ?,
+      avg_service_minutes = ?, avg_waiting_minutes = ?, predicted_waiting_time = ?,
+      updated_at = NOW()`;
+
+  const params = [snapshot.department_id, ...values, ...values];
   const idColumn = await getPredictionIdColumn();
 
   if (/auto_increment/i.test(idColumn.extra || "")) {
     await pool.query(
       `INSERT INTO ai_queue_prediction (${columns})
-       VALUES (?, CURDATE(), ?, ?, ?, ?, ?, ?, NOW(), NOW())`,
+       VALUES (?, CURDATE(), ?, ?, ?, ?, ?, ?, NOW(), NOW())
+       ${onDuplicate}`,
       params
     );
   } else if (/char|text/i.test(idColumn.type || "")) {
     const id = crypto.randomUUID().slice(0, Number(idColumn.maxLength) || 36);
     await pool.query(
       `INSERT INTO ai_queue_prediction (prediction_id, ${columns})
-       VALUES (?, ?, CURDATE(), ?, ?, ?, ?, ?, ?, NOW(), NOW())`,
+       VALUES (?, ?, CURDATE(), ?, ?, ?, ?, ?, ?, NOW(), NOW())
+       ${onDuplicate}`,
       [id, ...params]
     );
   } else {
     await pool.query(
       `INSERT INTO ai_queue_prediction (prediction_id, ${columns})
        SELECT COALESCE(MAX(prediction_id), 0) + 1, ?, CURDATE(), ?, ?, ?, ?, ?, ?, NOW(), NOW()
-       FROM ai_queue_prediction`,
+       FROM ai_queue_prediction
+       ${onDuplicate}`,
       params
     );
   }
