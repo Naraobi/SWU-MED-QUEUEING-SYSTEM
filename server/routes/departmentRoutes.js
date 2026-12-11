@@ -186,31 +186,43 @@ router.put("/:id", async (req, res) => {
 |--------------------------------------------------------------------------
 | DELETE /api/departments/:id
 */
-router.delete("/:id", async (req, res) => {
-  try {
-    const deleted = await deleteDepartment(req.params.id);
+router.delete(
+  "/:id",
+  authenticateRequest,
+  authorizeRoles("superadmin"),
+  async (req, res) => {
+    try {
+      const deleted = await deleteDepartment(req.params.id);
 
-    if (!deleted) {
-      return res.status(404).json({
+      if (!deleted) {
+        return res.status(404).json({
+          success: false,
+          message: "Department not found",
+        });
+      }
+
+      res.json({
+        success: true,
+        message: "Department deleted successfully",
+      });
+    } catch (error) {
+      console.error("DELETE DEPARTMENT ERROR:", error);
+      if (error.statusCode === 409) {
+        return res.status(409).json({
+          success: false,
+          message: error.message,
+          assignedUserCount: error.assignedUserCount || null,
+        });
+      }
+
+      res.status(500).json({
         success: false,
-        message: "Department not found",
+        message: "Failed to delete department",
+        error: error.message,
       });
     }
-
-    res.json({
-      success: true,
-      message: "Department deleted successfully",
-    });
-  } catch (error) {
-    console.error("DELETE DEPARTMENT ERROR:", error);
-
-    res.status(500).json({
-      success: false,
-      message: "Failed to delete department",
-      error: error.message,
-    });
   }
-});
+);
 
 /*
 |--------------------------------------------------------------------------

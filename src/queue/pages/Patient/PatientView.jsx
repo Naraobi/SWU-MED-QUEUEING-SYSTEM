@@ -128,14 +128,6 @@ function escapeHtml(value) {
   })[c]);
 }
 
-// Reuses the QR already rendered in the hidden PrintedTicketReceipt.
-function readTicketQrDataUrl() {
-  const svg = document.querySelector('#printed-ticket-qr svg');
-  if (!svg) return '';
-  const markup = new XMLSerializer().serializeToString(svg);
-  return `data:image/svg+xml;base64,${btoa(markup)}`;
-}
-
 // VOZY P50: 58mm paper, 48mm printable at 203 dpi. Physical units only (mm/pt) so it
 // prints at true size; everything black on solid white (transparency prints as black).
 function queueNumberPt(queueNumber) {
@@ -148,10 +140,8 @@ function queueNumberPt(queueNumber) {
 
 function buildTicketHtml({ kiosk, service, queueType, queueNumber }) {
   const now = new Date();
-  // Numeric date keeps date + time on one line at 12pt.
   const date = now.toLocaleDateString('en-US', { month: '2-digit', day: '2-digit', year: 'numeric' });
   const time = now.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
-  const qr = readTicketQrDataUrl();
   const queueLabel = queueType?.key === 'priority' ? 'PRIORITY' : 'REGULAR';
   const text = 'color:#000;background:#fff;font-weight:bold;margin:0;line-height:1.1;';
   const rule = '<div style="border-top:0.4mm solid #000;background:#fff;margin:1mm 0"></div>';
@@ -161,15 +151,12 @@ function buildTicketHtml({ kiosk, service, queueType, queueNumber }) {
     + `<body style="width:48mm;margin:0;padding:0 2mm 8mm 2mm;box-sizing:border-box;background:#fff;color:#000;font-family:Arial,Helvetica,sans-serif;text-align:center">`
     + `<p style="${text}font-size:16pt;padding-top:1mm">SWUMed</p>`
     + `<p style="${text}font-size:13pt">${escapeHtml(kiosk?.name)}</p>`
-    + (service?.name && service.name !== kiosk?.name ? `<p style="${text}font-size:13pt">${escapeHtml(service.name)}</p>` : '')
     + rule
     + `<p style="${text}font-size:12pt">QUEUE NUMBER</p>`
     + `<p style="${text}font-size:${queueNumberPt(queueNumber)}pt;letter-spacing:0;line-height:1.05;white-space:nowrap">${escapeHtml(queueNumber)}</p>`
     + `<p style="${text}font-size:13pt;display:inline-block;border:0.4mm solid #000;padding:0.3mm 3mm;margin-top:0.5mm">${queueLabel}</p>`
     + rule
     + `<p style="${text}font-size:12pt">${escapeHtml(date)} ${escapeHtml(time)}</p>`
-    + (qr ? `<img src="${qr}" alt="" style="display:block;width:32mm;height:32mm;margin:1mm auto;background:#fff;image-rendering:pixelated">` : '')
-    + `<p style="${text}font-size:11pt">Scan the QR code to track your queue.</p>`
     + rule
     + `<p style="${text}font-size:11pt">Please keep this ticket until your number is called.</p>`
     + `</body></html>`;
@@ -1901,7 +1888,7 @@ function SuccessScreen({
         </p>
 
         <p className="text-xs text-slate-400">
-          Scan the QR code on your ticket to track your queue.
+          Please keep your ticket with you so you can remember your queue number.
         </p>
         </div>
       </div>
@@ -1918,29 +1905,25 @@ function PrintedTicketReceipt({
   service,
   queueType,
   queueNumber,
-  queueId,
 }) {
   if (!queueNumber) {
     return null;
   }
 
-  const themeColor =
-    getQueueThemeColor(queueType);
+  const themeColor = getQueueThemeColor(queueType);
 
   const now = new Date();
 
-  const dateLabel =
-    now.toLocaleDateString(undefined, {
-      month: 'long',
-      day: '2-digit',
-      year: 'numeric',
-    });
+  const dateLabel = now.toLocaleDateString(undefined, {
+    month: 'long',
+    day: '2-digit',
+    year: 'numeric',
+  });
 
-  const timeLabel =
-    now.toLocaleTimeString([], {
-      hour: 'numeric',
-      minute: '2-digit',
-    });
+  const timeLabel = now.toLocaleTimeString([], {
+    hour: 'numeric',
+    minute: '2-digit',
+  });
 
   return (
     <div className="patient-kiosk hidden print:flex print:min-h-screen print:items-center print:justify-center">
@@ -1964,57 +1947,10 @@ function PrintedTicketReceipt({
 
         <div className="my-4 border-t border-dashed border-slate-300" />
 
-        <div className="space-y-1.5 text-left text-sm">
-          <div className="flex items-center justify-between">
-            <span className="text-slate-500">
-              Service:
-            </span>
-
-            <span className="font-semibold text-slate-800">
-              {service?.name}
-            </span>
-          </div>
-
-          <div className="flex items-center justify-between">
-            <span className="text-slate-500">
-              People Ahead:
-            </span>
-
-            <span className="font-semibold text-slate-800">
-              {service?.waiting ?? 0}
-            </span>
-          </div>
-
-          <div className="flex items-center justify-between">
-            <span className="text-slate-500">
-              Estimated Wait:
-            </span>
-
-            <span className="font-semibold text-slate-800">
-              {formatWait(serviceWaitSeconds(service))}
-            </span>
-          </div>
-        </div>
-
-        <div className="my-4 border-t border-dashed border-slate-300" />
-
-        <div className="flex items-center justify-between text-xs text-slate-400">
+        <div className="my-4 flex items-center justify-between text-xs text-slate-400">
           <span>{dateLabel}</span>
           <span>{timeLabel}</span>
         </div>
-
-        <div id="printed-ticket-qr" className="my-4 flex justify-center">
-          <QRCodeSVG
-            value={getTrackerUrl(queueId)}
-            size={130}
-            level="M"
-            includeMargin={true}
-          />
-        </div>
-
-        <p className="text-xs text-slate-400">
-          Scan the QR code to track your queue.
-        </p>
 
         <div className="my-4 border-t border-dashed border-slate-300" />
 
@@ -3095,7 +3031,6 @@ try {
       service={service}
       queueType={queueType}
       queueNumber={queueNumber}
-      queueId={queueId}
     />
   );
 

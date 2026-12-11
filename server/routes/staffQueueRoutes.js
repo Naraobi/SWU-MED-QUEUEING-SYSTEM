@@ -1131,32 +1131,85 @@ router.post(
         });
       }
 
-      const current =
-        rows[0];
+      const current = rows[0];
+
+      // Mark as recalled now so TV/staff UIs can re-announce the same ticket
+      // (do not change queue position/status/order; only refresh call timestamp).
+      await pool.query(
+        `UPDATE queue_ticket SET called_at = NOW() WHERE queue_id = ?`,
+        [current.queue_id]
+      );
+
+      try {
+        await syncQueueTicketToFirebase(current.queue_id);
+      } catch (syncError) {
+        console.error("Firebase recall sync failed:", syncError);
+      }
+
+      const [updatedRows] = await pool.query(
+        `
+        SELECT
+          qt.queue_id,
+          qt.queue_number,
+          qt.queue_sequence,
+          qt.status,
+          qt.issued_at,
+          qt.called_at,
+          qt.service_began_at,
+          qt.completed_at,
+          qt.is_priority,
+          qt.counter_id,
+          c.counter_number,
+
+          p.transaction_id,
+          p.patient_number,
+
+          d.department_id,
+          d.name AS department,
+          d.prefix
+
+        FROM queue_ticket qt
+
+        INNER JOIN patient p
+          ON qt.transaction_id = p.transaction_id
+
+        INNER JOIN department d
+          ON qt.department_id = d.department_id
+
+        LEFT JOIN counter c
+          ON qt.counter_id = c.counter_id
+
+        WHERE qt.queue_id = ?
+        LIMIT 1
+        `,
+        [current.queue_id]
+      );
+
+      const updatedCurrent = updatedRows[0] || current;
 
       const secondsElapsed =
-        current.service_began_at
+        updatedCurrent.service_began_at
           ? Math.max(
               0,
               Math.floor(
-                (
-                  Date.now() -
-                  new Date(
-                    current.service_began_at
-                  ).getTime()
-                ) / 1000
+                (Date.now() - new Date(updatedCurrent.service_began_at).getTime()) / 1000
               )
             )
           : 0;
 
+      emitQueueUpdated(departmentPrefix, {
+        action: "RECALL",
+        queueId: updatedCurrent.queue_id,
+        queueNumber: updatedCurrent.queue_number,
+      });
+
       return res.json({
         success: true,
 
-        message:
-          "Patient recalled successfully.",
+        message: "Patient recalled successfully.",
 
         currentlyServing: {
-          ...current,
+          ...updatedCurrent,
           secondsElapsed,
         },
       });

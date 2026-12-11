@@ -243,16 +243,21 @@ async function getCounters() {
 
         if (!snapshot.empty) {
           const firebaseCounters =
-            snapshot.docs.map((item) => {
-              const data = item.data();
+            snapshot.docs
+              .map((item) => {
+                const data = item.data();
 
-              return normalizeCounter({
-                ...data,
-                counter_id:
-                  data.counter_id ||
-                  item.id,
-              });
-            });
+                return normalizeCounter({
+                  ...data,
+                  counter_id:
+                    data.counter_id ||
+                    item.id,
+                });
+              })
+              .filter(
+                (c) =>
+                  String(c?.status || "").toLowerCase() !== "deleted"
+              );
 
           firebaseCounters.sort((a, b) => {
             const departmentCompare =
@@ -315,6 +320,7 @@ async function getCounters() {
         status,
         updated_at
       FROM counter
+      WHERE LOWER(COALESCE(status, 'active')) != 'deleted'
       ORDER BY
         department_id ASC,
         counter_number ASC
@@ -544,6 +550,31 @@ async function createCounter(
     randomUUID();
 
   try {
+    // Pick the smallest available counter_number (>=1) in this kiosk scope
+    // among ACTIVE (non-deleted) counters, so numbers from deleted terminals can be reused.
+    const [numRows] = await pool.query(
+      `
+      SELECT counter.counter_number
+      FROM counter
+      INNER JOIN department
+        ON department.department_id = counter.department_id
+      WHERE department.kiosk_id <=> ?
+        AND LOWER(COALESCE(counter.status, 'active')) != 'deleted'
+      ORDER BY counter.counter_number ASC
+      `,
+      [kioskId]
+    );
+
+    const usedNumbers = new Set(
+      numRows
+        .map((r) => Number(r.counter_number))
+        .filter((n) => Number.isInteger(n) && n >= 1)
+    );
+    let parsedCounterNumber = 1;
+    while (usedNumbers.has(parsedCounterNumber)) {
+      parsedCounterNumber += 1;
+    }
+
     await pool.query(
       `
       INSERT INTO counter (
@@ -554,35 +585,17 @@ async function createCounter(
         assigned_staff_id,
         status
       )
-      SELECT ?, ?, COALESCE(MAX(counter.counter_number), 0) + 1, ?, ?, ?
-      FROM counter
-      INNER JOIN department
-        ON department.department_id = counter.department_id
-      WHERE department.kiosk_id <=> ?
+      VALUES (?, ?, ?, ?, ?, ?)
       `,
       [
         counterId,
         department_id,
+        parsedCounterNumber,
         prefix || null,
         assigned_staff_id || null,
         status || "active",
-        kioskId,
       ]
     );
-
-    const [createdRows] =
-      await pool.query(
-        `
-        SELECT counter_number
-        FROM counter
-        WHERE counter_id = ?
-        LIMIT 1
-        `,
-        [counterId]
-      );
-
-    const parsedCounterNumber =
-      Number(createdRows[0].counter_number);
 
     const finalPrefix =
       normalizeCounterPrefix(
@@ -976,7 +989,7 @@ async function updateCounter(
 }
 
 // =====================================================
-// DELETE COUNTER
+// DELETE COUNTER (soft delete to preserve history / allow number reuse)
 // =====================================================
 
 async function deleteCounter(
@@ -989,10 +1002,6 @@ async function deleteCounter(
   }
 
   try {
-    // =================================================
-    // CHECK COUNTER EXISTS
-    // =================================================
-
     const [rows] =
       await pool.query(
         `
@@ -1013,25 +1022,26 @@ async function deleteCounter(
     const mode =
       await getDatabaseMode();
 
-    // =================================================
-    // FIREBASE
-    // =================================================
-
     if (mode === "firebase") {
       try {
         await db
-          .collection(
-            COUNTER_COLLECTION
-          )
+          .collection(COUNTER_COLLECTION)
           .doc(counterId)
-          .delete();
+          .set(
+            {
+              status: "deleted",
+              assigned_staff_id: null,
+              updated_at: new Date(),
+            },
+            { merge: true }
+          );
 
         console.log(
-          `Counter ${counterId} deleted from Firebase.`
+          `Counter ${counterId} soft-deleted in Firebase.`
         );
       } catch (firebaseError) {
         console.error(
-          "Firebase counter deletion failed:",
+          "Firebase counter soft-delete failed:",
           firebaseError.message
         );
 
@@ -1041,20 +1051,19 @@ async function deleteCounter(
       }
     }
 
-    // =================================================
-    // MYSQL
-    // =================================================
-
     await pool.query(
       `
-      DELETE FROM counter
+      UPDATE counter
+      SET status = 'deleted',
+          assigned_staff_id = NULL,
+          updated_at = CURRENT_TIMESTAMP
       WHERE counter_id = ?
       `,
       [counterId]
     );
 
     console.log(
-      `Counter ${counterId} deleted from MySQL.`
+      `Counter ${counterId} soft-deleted in MySQL.`
     );
 
     return {

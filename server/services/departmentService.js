@@ -626,162 +626,70 @@
     */
 
     async function deleteDepartment(departmentId) {
-      /*
-      |--------------------------------------------------------------------------
-      | DELETE FROM MYSQL FIRST
-      |--------------------------------------------------------------------------
-      */
+      const conn = await pool.getConnection();
+      try {
+        await conn.beginTransaction();
 
-      const [result] = await pool.query(
-        `
-        DELETE FROM department
-        WHERE department_id = ?
-        `,
-        [departmentId]
-      );
-
-      if (result.affectedRows === 0) {
-        return false;
-      }
-
-      /*
-      |--------------------------------------------------------------------------
-      | CHECK FIREBASE
-      |--------------------------------------------------------------------------
-      */
-
-      const firebaseAvailable = FORCE_FIREBASE_OFFLINE
-        ? false
-        : await checkFirebaseConnection();
-
-      /*
-      |--------------------------------------------------------------------------
-      | DELETE FROM FIREBASE
-      |--------------------------------------------------------------------------
-      */
-
-      if (firebaseAvailable) {
-        try {
-          await db
-            .collection("department")
-            .doc(departmentId)
-            .delete();
-
-          console.log(
-            `Department ${departmentId} deleted from MySQL and Firebase.`
-          );
-        } catch (error) {
-          console.error(
-            "Firebase DELETE failed:",
-            error.message
-          );
-
-          await pool.query(
-            `
-            INSERT INTO sync_queue
-            (
-              table_name,
-              record_id,
-              operation,
-              status,
-              error_message
-            )
-            VALUES (?, ?, ?, ?, ?)
-            `,
-            [
-              "department",
-              departmentId,
-              "delete",
-              "pending",
-              error.message,
-            ]
-          );
-
-          console.log(
-            `Department ${departmentId} deleted from MySQL and added to sync queue.`
-          );
-        }
-      } else {
-        await pool.query(
+        const [deptRows] = await conn.query(
           `
-          INSERT INTO sync_queue
-          (
-            table_name,
-            record_id,
-            operation,
-            status
-          )
-          VALUES (?, ?, ?, ?)
+          SELECT department_id
+          FROM department
+          WHERE department_id = ?
+          LIMIT 1
           `,
-          [
-            "department",
-            departmentId,
-            "delete",
-            "pending",
-          ]
+          [departmentId]
         );
 
-        console.log(
-          `Department ${departmentId} deleted from MySQL and added to sync queue.`
+        if (deptRows.length === 0) {
+          await conn.rollback();
+          return false;
+        }
+
+        const [userRows] = await conn.query(
+          `
+          SELECT COUNT(*) AS cnt
+          FROM user
+          WHERE department_id = ?
+          `,
+          [departmentId]
         );
-      }
+        const assignedCount = Number(userRows[0]?.cnt || 0);
+        if (assignedCount > 0) {
+          await conn.rollback();
+          const err = new Error(
+            `Cannot delete department: ${assignedCount} user(s) are still assigned. Reassign or remove them first.`
+          );
+          err.statusCode = 409;
+          err.assignedUserCount = assignedCount;
+          throw err;
+        }
 
-      return true;
-    }
+        await conn.query(
+          `
+          UPDATE counter
+          SET status = 'deleted',
+              assigned_staff_id = NULL,
+              updated_at = CURRENT_TIMESTAMP
+          WHERE department_id = ?
+          `,
+          [departmentId]
+        );
 
-    /*
-    |--------------------------------------------------------------------------
-    | EXPORT SERVICES
-    |--------------------------------------------------------------------------
-    */
+        const [result] = await conn.query(
+          `
+          DELETE FROM department
+          WHERE department_id = ?
+          `,
+          [departmentId]
+        );
 
-  async function resetDepartments(departmentIds = []) {
-    if (!Array.isArray(departmentIds) || departmentIds.length === 0) {
-      throw new Error("No departments selected for reset.");
-    }
+        if (result.affectedRows === 0) {
+          await conn.rollback();
+          return false;
+        }
 
-    const deletedDepartments = [];
+        await conn.commit();
 
-    for (const departmentId of departmentIds) {
-      // Check if the department exists first
-      const [departmentRows] = await pool.query(
-        `
-        SELECT *
-        FROM department
-        WHERE department_id = ?
-        LIMIT 1
-        `,
-        [departmentId]
-      );
-
-      if (departmentRows.length === 0) {
-        continue;
-      }
-
-      const department = departmentRows[0];
-
-      // Delete counters belonging to this department first
-      await pool.query(
-        `
-        DELETE FROM counter
-        WHERE department_id = ?
-        `,
-        [departmentId]
-      );
-
-      // Delete the department from MySQL
-      const [result] = await pool.query(
-        `
-        DELETE FROM department
-        WHERE department_id = ?
-        `,
-        [departmentId]
-      );
-
-      if (result.affectedRows > 0) {
-        deletedDepartments.push(department);
-
-        // Delete the corresponding Firebase department document
         const firebaseAvailable = FORCE_FIREBASE_OFFLINE
           ? false
           : await checkFirebaseConnection();
@@ -798,7 +706,7 @@
             );
           } catch (error) {
             console.error(
-              `Firebase DELETE failed for department ${departmentId}:`,
+              "Firebase DELETE failed:",
               error.message
             );
 
@@ -822,6 +730,10 @@
                 error.message,
               ]
             );
+
+            console.log(
+              `Department ${departmentId} deleted from MySQL and added to sync queue.`
+            );
           }
         } else {
           await pool.query(
@@ -843,6 +755,166 @@
             ]
           );
         }
+
+        return true;
+      } catch (error) {
+        try {
+          await conn.rollback();
+        } catch (_) {}
+        throw error;
+      } finally {
+        conn.release();
+      }
+    }
+
+    /*
+    |--------------------------------------------------------------------------
+    | EXPORT SERVICES
+    |--------------------------------------------------------------------------
+    */
+
+  async function resetDepartments(departmentIds = []) {
+    if (!Array.isArray(departmentIds) || departmentIds.length === 0) {
+      throw new Error("No departments selected for reset.");
+    }
+
+    const deletedDepartments = [];
+
+    for (const departmentId of departmentIds) {
+      const conn = await pool.getConnection();
+      try {
+        await conn.beginTransaction();
+
+        const [departmentRows] = await conn.query(
+          `
+          SELECT *
+          FROM department
+          WHERE department_id = ?
+          LIMIT 1
+          `,
+          [departmentId]
+        );
+
+        if (departmentRows.length === 0) {
+          await conn.rollback();
+          conn.release();
+          continue;
+        }
+
+        const department = departmentRows[0];
+
+        const [userRows] = await conn.query(
+          `
+          SELECT COUNT(*) AS cnt
+          FROM user
+          WHERE department_id = ?
+          `,
+          [departmentId]
+        );
+        const assignedCount = Number(userRows[0]?.cnt || 0);
+        if (assignedCount > 0) {
+          await conn.rollback();
+          conn.release();
+          const err = new Error(
+            `Cannot delete "${department.name || departmentId}": ${assignedCount} user(s) are still assigned. Reassign or remove them first.`
+          );
+          err.statusCode = 409;
+          err.assignedUserCount = assignedCount;
+          throw err;
+        }
+
+        await conn.query(
+          `
+          UPDATE counter
+          SET status = 'deleted',
+              assigned_staff_id = NULL,
+              updated_at = CURRENT_TIMESTAMP
+          WHERE department_id = ?
+          `,
+          [departmentId]
+        );
+
+        const [result] = await conn.query(
+          `
+          DELETE FROM department
+          WHERE department_id = ?
+          `,
+          [departmentId]
+        );
+
+        if (result.affectedRows > 0) {
+          deletedDepartments.push(department);
+          await conn.commit();
+          conn.release();
+
+          const firebaseAvailable = FORCE_FIREBASE_OFFLINE
+            ? false
+            : await checkFirebaseConnection();
+
+          if (firebaseAvailable) {
+            try {
+              await db
+                .collection("department")
+                .doc(departmentId)
+                .delete();
+            } catch (error) {
+              console.error(
+                `Firebase DELETE failed for department ${departmentId}:`,
+                error.message
+              );
+              await pool.query(
+                `
+                INSERT INTO sync_queue
+                (
+                  table_name,
+                  record_id,
+                  operation,
+                  status,
+                  error_message
+                )
+                VALUES (?, ?, ?, ?, ?)
+                `,
+                [
+                  "department",
+                  departmentId,
+                  "delete",
+                  "pending",
+                  error.message,
+                ]
+              );
+            }
+          } else {
+            await pool.query(
+              `
+              INSERT INTO sync_queue
+              (
+                table_name,
+                record_id,
+                operation,
+                status
+              )
+              VALUES (?, ?, ?, ?)
+              `,
+              [
+                "department",
+                departmentId,
+                "delete",
+                "pending",
+              ]
+            );
+          }
+        } else {
+          await conn.rollback();
+          conn.release();
+        }
+      } catch (error) {
+        try {
+          await conn.rollback();
+        } catch (_) {}
+        try {
+          conn.release();
+        } catch (_) {}
+        throw error;
       }
     }
 

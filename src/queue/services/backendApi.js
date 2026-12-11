@@ -728,16 +728,20 @@ export async function getWaitingCount(departmentId, queueId, { priority = false 
 // STAFF QUEUE API
 // =====================================================
 
-export async function fetchQueueState(departmentPrefix) {
+export async function fetchQueueState(departmentPrefix, options = {}) {
   if (!departmentPrefix) {
     throw new Error("Department prefix is required");
   }
 
-  const response = await fetch(
-    `${API_URL}/staff-queue/state/${encodeURIComponent(
-      departmentPrefix
-    )}`
-  );
+  const params = new URLSearchParams();
+  if (options.start) params.set("start", options.start);
+  if (options.end) params.set("end", options.end);
+  if (options.terminalId) params.set("terminalId", options.terminalId);
+
+  const query = params.toString();
+  const url = `${API_URL}/staff-queue/state/${encodeURIComponent(departmentPrefix)}${query ? `?${query}` : ""}`;
+
+  const response = await fetch(url);
 
   const result = await response.json();
 
@@ -750,7 +754,7 @@ export async function fetchQueueState(departmentPrefix) {
   return result.data;
 }
 
-export async function callNextPatient(departmentPrefix) {
+export async function callNextPatient(departmentPrefix, terminalId) {
   if (!departmentPrefix) {
     throw new Error("Department prefix is required");
   }
@@ -764,6 +768,7 @@ export async function callNextPatient(departmentPrefix) {
       headers: {
         "Content-Type": "application/json",
       },
+      body: JSON.stringify({ terminalId }),
     }
   );
 
@@ -778,7 +783,7 @@ export async function callNextPatient(departmentPrefix) {
   return result.data;
 }
 
-export async function startService(departmentPrefix) {
+export async function startService(departmentPrefix, terminalId) {
   if (!departmentPrefix) {
     throw new Error("Department prefix is required");
   }
@@ -792,6 +797,7 @@ export async function startService(departmentPrefix) {
       headers: {
         "Content-Type": "application/json",
       },
+      body: JSON.stringify({ terminalId }),
     }
   );
 
@@ -806,7 +812,7 @@ export async function startService(departmentPrefix) {
   return result.data;
 }
 
-export async function markPatientArrived(departmentPrefix) {
+export async function markPatientArrived(departmentPrefix, terminalId) {
   if (!departmentPrefix) {
     throw new Error("Department prefix is required");
   }
@@ -820,6 +826,7 @@ export async function markPatientArrived(departmentPrefix) {
       headers: {
         "Content-Type": "application/json",
       },
+      body: JSON.stringify({ terminalId }),
     }
   );
 
@@ -834,7 +841,7 @@ export async function markPatientArrived(departmentPrefix) {
   return result.data;
 }
 
-export async function recallCurrentPatient(departmentPrefix) {
+export async function recallCurrentPatient(departmentPrefix, terminalId) {
   if (!departmentPrefix) {
     throw new Error("Department prefix is required");
   }
@@ -848,6 +855,7 @@ export async function recallCurrentPatient(departmentPrefix) {
       headers: {
         "Content-Type": "application/json",
       },
+      body: JSON.stringify({ terminalId }),
     }
   );
 
@@ -862,7 +870,7 @@ export async function recallCurrentPatient(departmentPrefix) {
   return result.data;
 }
 
-export async function completeCurrentPatient(departmentPrefix) {
+export async function completeCurrentPatient(departmentPrefix, terminalId) {
   if (!departmentPrefix) {
     throw new Error("Department prefix is required");
   }
@@ -877,6 +885,7 @@ export async function completeCurrentPatient(departmentPrefix) {
         "Content-Type": "application/json",
         ...getAuditActorHeaders(),
       },
+      body: JSON.stringify({ terminalId }),
     }
   );
 

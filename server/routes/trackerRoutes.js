@@ -408,109 +408,68 @@ void refreshIfStale(ticket.department_id);
     // 10. RETURN TRACKER DATA
     // ============================================================
 
+    const calledAtIso = ticket.called_at
+      ? new Date(ticket.called_at).toISOString()
+      : null;
+
     return res.json({
       success: true,
 
       data: {
-        queueId:
-          ticket.queue_id,
+        queueId: ticket.queue_id,
 
-        queueNumber:
-          ticket.queue_number,
+        queueNumber: ticket.queue_number,
 
-        department:
-          ticket.department,
+        department: ticket.department,
 
-        departmentId:
-          ticket.department_id,
+        departmentId: ticket.department_id,
 
-        queueSequence:
-          Number(
-            ticket.queue_sequence
-          ),
+        queueSequence: Number(ticket.queue_sequence),
 
-        // Patient's assigned physical terminal
-        counterId:
-          ticket.counter_id,
+        counterId: ticket.counter_id,
 
         terminal,
 
-        status:
-          ticket.status,
+        status: ticket.status,
 
-        isPriority:
-          patientIsPriority,
+        isPriority: patientIsPriority,
 
-        // Patient currently being called/served
-        // at THIS patient's assigned terminal.
         nowServing,
 
         peopleAhead,
 
         estimatedWaitMinutes,
 
-        // Same estimate in seconds (min 30 while waiting, 0 once called).
         estimatedWaitSeconds,
 
-        // Tickets still WAITING ahead (drops as soon as one is called).
-        waitingAhead:
-          ownEstimate ? ownEstimate.waitingAhead : 0,
+        waitingAhead: ownEstimate ? ownEstimate.waitingAhead : 0,
 
         totalAheadAtIssue,
 
         progressPct,
 
-        priorityCount:
-          aiPriorityCount,
+        priorityCount: aiPriorityCount,
 
         currentPriorityCount,
 
-        aiPrediction:
-          prediction
-            ? {
-                predictionId:
-                  prediction.prediction_id,
+        // Changes when staff recalls (called_at updated) -> tracker can re-alert
+        calledAt: calledAtIso,
+        notificationVersion: calledAtIso || null,
 
-                predictionDate:
-                  prediction.prediction_date,
-
-                queueLength:
-                  Number(
-                    prediction.queue_length
-                  ) || 0,
-
-                priorityCount:
-                  Number(
-                    prediction.priority_count
-                  ) || 0,
-
-                activeStaffCount:
-                  Number(
-                    prediction.active_staff_count
-                  ) || 0,
-
-                avgServiceMinutes:
-                  Number(
-                    prediction.avg_service_minutes
-                  ) || 0,
-
-                avgWaitingMinutes:
-                  Number(
-                    prediction.avg_waiting_minutes
-                  ) || 0,
-
-                predictedWaitingTime:
-                  Number(
-                    prediction.predicted_waiting_time
-                  ) || 0,
-
-                generatedAt:
-                  prediction.generated_at,
-
-                updatedAt:
-                  prediction.updated_at,
-              }
-            : null,
+        aiPrediction: prediction
+          ? {
+              predictionId: prediction.prediction_id,
+              predictionDate: prediction.prediction_date,
+              queueLength: Number(prediction.queue_length) || 0,
+              priorityCount: Number(prediction.priority_count) || 0,
+              activeStaffCount: Number(prediction.active_staff_count) || 0,
+              avgServiceMinutes: Number(prediction.avg_service_minutes) || 0,
+              avgWaitingMinutes: Number(prediction.avg_waiting_minutes) || 0,
+              predictedWaitingTime: Number(prediction.predicted_waiting_time) || 0,
+              generatedAt: prediction.generated_at,
+              updatedAt: prediction.updated_at,
+            }
+          : null,
       },
     });
 

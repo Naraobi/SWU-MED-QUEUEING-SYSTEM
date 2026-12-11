@@ -40,6 +40,7 @@ import {
   useCallSoundMode,
 } from '../../utils/callSound';
 import { useLanguage } from '../../services/language';
+import { joinDepartment, onQueueUpdated } from '../../services/socketService';
 
 /*
  * SWUMed TV Display — one screen per kiosk.
@@ -455,9 +456,40 @@ function useKioskQueue(kioskId) {
 
   useEffect(() => {
     if (!kioskId) return undefined;
-    load();
+    let cancelled = false;
+
+    async function setup() {
+      await load();
+      if (cancelled) return;
+
+      try {
+        const list = await getPatientDepartments(kioskId);
+        (Array.isArray(list) ? list : [])
+          .filter((d) => d?.prefix)
+          .forEach((d) => joinDepartment(d.prefix));
+      } catch {
+        // Non-fatal: polling still keeps data fresh.
+      }
+    }
+
+    setup();
     const timer = setInterval(load, POLL_MS);
-    return () => clearInterval(timer);
+
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
+  }, [kioskId, load]);
+
+  useEffect(() => {
+    if (!kioskId) return undefined;
+
+    const unsubscribe = onQueueUpdated(() => {
+      // Re-fetch immediately when staff calls/recalls/completes/etc.
+      load();
+    });
+
+    return unsubscribe;
   }, [kioskId, load]);
 
   return state;

@@ -292,6 +292,7 @@ if (currentRole === "admin") {
       ) AS active_terminals
     FROM counter
     WHERE (? IS NULL OR department_id = ?)
+      AND LOWER(COALESCE(status, 'active')) != 'deleted'
   `,
   [departmentId, departmentId]
 );
