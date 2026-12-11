@@ -22,6 +22,12 @@ const {
   } = require("../utils/emailService");
 
   const router = express.Router();
+  const { createFailureRateLimiter } = require("../middleware/rateLimiters");
+  const kioskPinRateLimit = createFailureRateLimiter({
+    limit: 5,
+    globalLimit: 20,
+    dimension: (req) => req.body?.kiosk_id || "unknown",
+  });
 
   const securityPinManager = [
     authenticateRequest,
@@ -356,7 +362,7 @@ const {
   //   Can activate only a kiosk assigned
   //   to their department.
   // =========================================================
-router.post("/kiosk-validate", async (req, res) => {
+router.post("/kiosk-validate", kioskPinRateLimit, async (req, res) => {
   try {
     const { kiosk_id, pin } = req.body;
 
@@ -448,4 +454,3 @@ router.get("/kiosk-status/:kioskId", async (req, res) => {
 });
 
   module.exports = router;
-      

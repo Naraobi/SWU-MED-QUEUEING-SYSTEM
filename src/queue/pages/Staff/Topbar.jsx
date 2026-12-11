@@ -225,33 +225,16 @@ export default function Topbar({
   ).length;
 
   const handleMarkAllRead = () => {
-    if (markAllAsRead) {
-      markAllAsRead();
-    } else {
-      setDynamicNotifications((prev) =>
-        prev.map((n) => ({
-          ...n,
-          read: true,
-        }))
-      );
-    }
+    if (safeNotifications.length > 0) void markAllAsRead?.();
+    setDynamicNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
   };
 
   const handleItemClick = (id) => {
-    if (markAsRead) {
-      markAsRead(id);
-    } else {
-      setDynamicNotifications((prev) =>
-        prev.map((n) =>
-          n.id === id
-            ? {
-                ...n,
-                read: true,
-              }
-            : n
-        )
-      );
-    }
+    const isApiNotification = safeNotifications.some((n) => String(n.id || n._id) === String(id));
+    if (isApiNotification) void markAsRead?.(id);
+    setDynamicNotifications((prev) => prev.map((n) =>
+      n.id === id ? { ...n, read: true } : n
+    ));
   };
 
   useEffect(() => {

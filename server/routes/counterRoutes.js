@@ -1,7 +1,13 @@
 
 const express = require("express");
+const pool = require("../config/mysql");
 
 const router = express.Router();
+const { authenticateRequest, authorizeRoles } = require("../middleware/authMiddleware");
+
+// Counter data and assignments are staff operations; administrative writes
+// are limited to admins and superadmins.
+router.use(authenticateRequest);
 
 const {
   getCounters,
@@ -14,6 +20,37 @@ const {
   getStaffCounter,
 } = require("../services/counterService");
 
+function userRole(req) {
+  return String(req.user?.role || "").trim().toLowerCase();
+}
+
+async function counterForRequest(req, res, counterId) {
+  const role = userRole(req);
+  if (!["staff", "admin", "superadmin"].includes(role)) {
+    res.status(403).json({ success: false, message: "You are not authorized to access counters." });
+    return null;
+  }
+  const counter = await getCounterById(counterId);
+  if (!counter) {
+    res.status(404).json({ success: false, message: "Counter not found" });
+    return null;
+  }
+  if (role === "superadmin") return counter;
+  if (role === "admin" && String(counter.department_id) === String(req.user.department_id || "")) return counter;
+  if (role === "staff" && String(counter.assigned_staff_id || "") === String(req.user.user_id || "")) return counter;
+  res.status(403).json({ success: false, message: "You may access counters only within your authorization scope." });
+  return null;
+}
+
+async function assignedStaffMatchesDepartment(staffId, departmentId) {
+  if (!staffId) return true;
+  const [rows] = await pool.query(
+    "SELECT user_id FROM `user` WHERE user_id = ? AND department_id = ? AND LOWER(role) = 'staff' LIMIT 1",
+    [staffId, departmentId]
+  );
+  return rows.length > 0;
+}
+
 // =====================================================
 // GET ALL COUNTERS
 // GET /api/counters
@@ -21,11 +58,20 @@ const {
 
 router.get("/", async (req, res) => {
   try {
+    const role = userRole(req);
+    if (!["staff", "admin", "superadmin"].includes(role)) {
+      return res.status(403).json({ success: false, message: "You are not authorized to access counters." });
+    }
     const counters = await getCounters();
+    const visibleCounters = role === "superadmin"
+      ? counters
+      : role === "admin"
+        ? counters.filter((counter) => String(counter.department_id) === String(req.user.department_id || ""))
+        : counters.filter((counter) => String(counter.assigned_staff_id || "") === String(req.user.user_id || ""));
 
     return res.status(200).json({
       success: true,
-      data: counters,
+      data: visibleCounters,
     });
   } catch (error) {
     console.error(
@@ -64,8 +110,29 @@ router.get(
         });
       }
 
+      const role = userRole(req);
+      if (role === "staff" && String(staffId) !== String(req.user.user_id || "")) {
+        return res.status(403).json({ success: false, message: "You may view only your own counter assignment." });
+      }
+      if (!["staff", "admin", "superadmin"].includes(role)) {
+        return res.status(403).json({ success: false, message: "You are not authorized to view counter assignments." });
+      }
+
       const counter =
         await getStaffCounter(staffId);
+
+      if (role === "admin") {
+        const [staffRows] = await pool.query(
+          "SELECT department_id FROM `user` WHERE user_id = ? LIMIT 1",
+          [staffId]
+        );
+        if (!staffRows.length || String(staffRows[0].department_id || "") !== String(req.user.department_id || "")) {
+          return res.status(403).json({ success: false, message: "You may view assignments only for staff in your department." });
+        }
+      }
+      if (counter && role === "admin" && String(counter.department_id) !== String(req.user.department_id || "")) {
+        return res.status(403).json({ success: false, message: "You may view assignments only in your department." });
+      }
 
       return res.status(200).json({
         success: true,
@@ -108,6 +175,7 @@ router.get(
 
 router.post(
   "/:id/assign",
+  authorizeRoles("admin", "superadmin"),
   async (req, res) => {
     try {
       const { id } = req.params;
@@ -127,7 +195,13 @@ router.post(
         });
       }
 
-      const counter =
+      const counter = await counterForRequest(req, res, id);
+      if (!counter) return;
+      if (!(await assignedStaffMatchesDepartment(staff_id, counter.department_id))) {
+        return res.status(400).json({ success: false, message: "Assigned staff must be staff in the counter's department." });
+      }
+
+      const assignedCounter =
         await assignCounter(
           id,
           staff_id
@@ -137,7 +211,7 @@ router.post(
         success: true,
         message:
           "Counter assigned successfully",
-        data: counter,
+        data: assignedCounter,
       });
     } catch (error) {
       console.error(
@@ -185,6 +259,7 @@ router.post(
 
 router.post(
   "/:id/release",
+  authorizeRoles("admin", "superadmin"),
   async (req, res) => {
     try {
       const { id } = req.params;
@@ -204,6 +279,8 @@ router.post(
         });
       }
 
+      const counter = await counterForRequest(req, res, id);
+      if (!counter) return;
       const result =
         await releaseCounter(
           id,
@@ -291,6 +368,20 @@ router.get(
       const counter =
         await getCounterById(id);
 
+      if (!counter) {
+        return res.status(404).json({ success: false, message: "Counter not found" });
+      }
+      const role = userRole(req);
+      if (!["staff", "admin", "superadmin"].includes(role)) {
+        return res.status(403).json({ success: false, message: "You are not authorized to access counters." });
+      }
+      if (role === "admin" && String(counter.department_id) !== String(req.user.department_id || "")) {
+        return res.status(403).json({ success: false, message: "You may access counters only in your department." });
+      }
+      if (role === "staff" && String(counter.assigned_staff_id || "") !== String(req.user.user_id || "")) {
+        return res.status(403).json({ success: false, message: "You may access only your assigned counter." });
+      }
+
       return res.status(200).json({
         success: true,
         data: counter,
@@ -333,11 +424,26 @@ router.get(
 
 router.post(
   "/",
+  authorizeRoles("admin", "superadmin"),
   async (req, res) => {
     try {
+      const departmentId = userRole(req) === "admin" ? req.user.department_id : req.body?.department_id;
+      if (userRole(req) === "admin" && req.body?.department_id
+        && String(req.body.department_id) !== String(req.user.department_id || "")) {
+        return res.status(403).json({ success: false, message: "You may create counters only in your department." });
+      }
+      if (!departmentId) {
+        return res.status(400).json({ success: false, message: "Department ID is required." });
+      }
+      if (!(await assignedStaffMatchesDepartment(req.body?.assigned_staff_id, departmentId))) {
+        return res.status(400).json({ success: false, message: "Assigned staff must be staff in the counter's department." });
+      }
       const counter =
         await createCounter(
-          req.body
+          {
+            ...req.body,
+            department_id: departmentId,
+          }
         );
 
       return res.status(201).json({
@@ -369,6 +475,7 @@ router.post(
 
 router.put(
   "/:id",
+  authorizeRoles("admin", "superadmin"),
   async (req, res) => {
     try {
       const { id } = req.params;
@@ -378,6 +485,17 @@ router.put(
           success: false,
           message: "Counter ID is required",
         });
+      }
+
+      const existingCounter = await counterForRequest(req, res, id);
+      if (!existingCounter) return;
+      if (userRole(req) === "admin" && req.body?.department_id
+        && String(req.body.department_id) !== String(existingCounter.department_id)) {
+        return res.status(403).json({ success: false, message: "You may not move a counter outside your department." });
+      }
+      const resultingDepartmentId = req.body?.department_id || existingCounter.department_id;
+      if (!(await assignedStaffMatchesDepartment(req.body?.assigned_staff_id ?? existingCounter.assigned_staff_id, resultingDepartmentId))) {
+        return res.status(400).json({ success: false, message: "Assigned staff must be staff in the counter's department." });
       }
 
       const counter =
@@ -421,6 +539,7 @@ router.put(
 
 router.delete(
   "/:id",
+  authorizeRoles("admin", "superadmin"),
   async (req, res) => {
     try {
       const { id } = req.params;
@@ -431,6 +550,9 @@ router.delete(
           message: "Counter ID is required",
         });
       }
+
+      const existingCounter = await counterForRequest(req, res, id);
+      if (!existingCounter) return;
 
       const result =
         await deleteCounter(id);

@@ -10,6 +10,9 @@ const {
 } = require("../services/roleService");
 
 const router = express.Router();
+const { authenticateRequest, authorizeRoles } = require("../middleware/authMiddleware");
+
+router.use(authenticateRequest);
 
 const VALID_ROLE_TYPES = ["superadmin", "admin", "staff"];
 
@@ -40,7 +43,7 @@ const validateRoleInput = (role, role_name, res) => {
 };
 
 // GET /api/roles
-router.get("/", async (req, res) => {
+router.get("/", authorizeRoles("admin", "superadmin"), async (req, res) => {
   try {
     const roles = await getAllRoles();
 
@@ -59,7 +62,7 @@ router.get("/", async (req, res) => {
 });
 
 // GET /api/roles/:id
-router.get("/:id", async (req, res) => {
+router.get("/:id", authorizeRoles("admin", "superadmin"), async (req, res) => {
   try {
     const role = await getRoleById(req.params.id);
 
@@ -85,7 +88,7 @@ router.get("/:id", async (req, res) => {
 });
 
 // POST /api/roles
-router.post("/", async (req, res) => {
+router.post("/", authorizeRoles("superadmin"), async (req, res) => {
   try {
     const {
       role_id,
@@ -136,7 +139,7 @@ router.post("/", async (req, res) => {
 });
 
 // PUT /api/roles/:id
-router.put("/:id", async (req, res) => {
+router.put("/:id", authorizeRoles("superadmin"), async (req, res) => {
   try {
     const {
       role,
@@ -181,7 +184,7 @@ router.put("/:id", async (req, res) => {
 });
 
 // DELETE /api/roles/:id
-router.delete("/:id", async (req, res) => {
+router.delete("/:id", authorizeRoles("superadmin"), async (req, res) => {
   try {
     const result = await deleteRole(req.params.id);
 

@@ -74,11 +74,6 @@ app.use(
       "Content-Type",
       "Authorization",
       "Accept",
-      "X-Actor-Id",
-      "X-Actor-Name",
-      "X-Actor-Role",
-      "X-Actor-Email",
-      "X-Actor-Department-Id",
     ],
     credentials: true,
   })

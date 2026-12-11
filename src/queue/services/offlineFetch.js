@@ -3,6 +3,7 @@ import {
   getOfflineData,
   saveOfflineData,
 } from './offlineStorage';
+import { authorizedFetch } from './authorizedFetch';
 
 const jsonResponse = (value, status = 200, offline = false) => new Response(
   JSON.stringify(value),
@@ -22,7 +23,7 @@ export async function offlineFetch(url, options = {}, {
   const method = String(options.method || 'GET').toUpperCase();
 
   try {
-    const response = await fetch(url, options);
+    const response = await authorizedFetch(url, options);
     if (response.ok && method === 'GET' && cacheKey) {
       try {
         await saveOfflineData(cacheKey, await response.clone().json());

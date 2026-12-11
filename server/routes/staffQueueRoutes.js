@@ -28,6 +28,94 @@ const {
   auditActorFromRequest,
 } = require("../middleware/auditLogger");
 
+let notificationReadTableReady = false;
+async function ensureNotificationReadTable() {
+  if (notificationReadTableReady) return;
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS staff_notification_reads (
+      user_id VARCHAR(100) NOT NULL,
+      notification_id VARCHAR(190) NOT NULL,
+      read_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      PRIMARY KEY (user_id, notification_id),
+      INDEX idx_notification_reads_at (read_at)
+    )
+  `);
+  notificationReadTableReady = true;
+}
+
+async function getNotificationDepartment(req, res, requestedPrefix = null) {
+  const role = String(req.user?.role || "").trim().toLowerCase();
+  if (!requestedPrefix && role === "superadmin" && !req.user?.department_id) {
+    res.status(400).json({ success: false, message: "A department prefix is required." });
+    return null;
+  }
+  const [rows] = requestedPrefix
+    ? await pool.query("SELECT department_id, prefix FROM department WHERE prefix = ? LIMIT 1", [requestedPrefix])
+    : await pool.query("SELECT department_id, prefix FROM department WHERE department_id = ? LIMIT 1", [req.user?.department_id]);
+  const department = rows[0];
+  if (!department) {
+    res.status(404).json({ success: false, message: "Department not found." });
+    return null;
+  }
+  if (role !== "superadmin" && String(department.department_id) !== String(req.user?.department_id || "")) {
+    res.status(403).json({ success: false, message: "You may access notifications only in your department." });
+    return null;
+  }
+  return department;
+}
+
+async function authorizeQueueScope(req, res, next) {
+  try {
+    const role = String(req.user?.role || "").trim().toLowerCase();
+    if (role === "superadmin") return next();
+
+    let departmentId = null;
+    if (req.params.departmentPrefix) {
+      const [rows] = await pool.query(
+        "SELECT department_id FROM department WHERE prefix = ? LIMIT 1",
+        [req.params.departmentPrefix]
+      );
+      departmentId = rows[0]?.department_id || null;
+    } else if (req.params.departmentId) {
+      departmentId = req.params.departmentId;
+    }
+
+    if (departmentId && String(departmentId) !== String(req.user?.department_id || "")) {
+      return res.status(403).json({ success: false, message: "You may access queue data only in your department." });
+    }
+
+    const terminalId = req.body?.terminalId || req.query?.terminalId;
+    if (terminalId) {
+      const [counters] = await pool.query(
+        "SELECT counter_id, department_id, assigned_staff_id FROM counter WHERE counter_id = ? LIMIT 1",
+        [terminalId]
+      );
+      const counter = counters[0];
+      if (!counter || (departmentId && String(counter.department_id) !== String(departmentId))) {
+        return res.status(403).json({ success: false, message: "The selected terminal is outside your department." });
+      }
+      if (role === "staff" && String(counter.assigned_staff_id || "") !== String(req.user.user_id || "")) {
+        return res.status(403).json({ success: false, message: "You may operate only your assigned terminal." });
+      }
+    }
+
+    if ((req.params.departmentPrefix || req.params.departmentId) && !departmentId) {
+      return res.status(404).json({ success: false, message: "Department not found." });
+    }
+    return next();
+  } catch (error) {
+    return next(error);
+  }
+}
+
+// All staff queue reads and mutations require a verified application user.
+// The scope middleware binds department and terminal IDs to that user.
+router.use(
+  authenticateRequest,
+  authorizeRoles("staff", "admin", "superadmin"),
+  authorizeQueueScope
+);
+
 // ============================================================
 // HELPER: SYNC QUEUE TICKET TO FIREBASE
 // ============================================================
@@ -414,22 +502,15 @@ router.get(
   "/notifications/:departmentPrefix",
   async (req, res) => {
     try {
-      const {
-        departmentPrefix,
-      } = req.params;
-
-      if (!departmentPrefix) {
-        return res.status(400).json({
-          success: false,
-          message:
-            "Department prefix is required.",
-        });
-      }
+      const department = await getNotificationDepartment(req, res, req.params.departmentPrefix);
+      if (!department) return;
+      await ensureNotificationReadTable();
 
       const [rows] = await pool.query(
         `
         SELECT activity.id, activity.title, activity.message,
-               activity.activity_at AS activityAt
+               activity.activity_at AS activityAt,
+               (notification_read.notification_id IS NOT NULL) AS isRead
         FROM (
           SELECT
             CONCAT('issued-', qt.queue_id) AS id,
@@ -451,10 +532,13 @@ router.get(
           INNER JOIN department d ON d.department_id = qt.department_id
           WHERE d.prefix = ? AND qt.completed_at IS NOT NULL
         ) AS activity
+        LEFT JOIN staff_notification_reads notification_read
+          ON notification_read.notification_id = activity.id
+         AND notification_read.user_id = ?
         ORDER BY activity.activity_at DESC
         LIMIT 100
         `,
-        [departmentPrefix, departmentPrefix]
+        [department.prefix, department.prefix, req.user.user_id]
       );
 
       return res.json({
@@ -464,6 +548,10 @@ router.get(
           title: row.title,
           message: row.message,
           time: row.activityAt,
+          type: "queue",
+          category: String(row.title).toLowerCase().includes("completed") ? "completed" : "notice",
+          read: Boolean(row.isRead),
+          unread: !Boolean(row.isRead),
         })),
       });
     } catch (error) {
@@ -481,6 +569,91 @@ router.get(
     }
   }
 );
+
+router.put("/notifications/:departmentPrefix/:notificationId/read", async (req, res) => {
+  try {
+    const department = await getNotificationDepartment(req, res, req.params.departmentPrefix);
+    if (!department) return;
+    await ensureNotificationReadTable();
+    const { notificationId } = req.params;
+
+    const [matches] = await pool.query(
+      `
+      SELECT activity.id
+      FROM (
+        SELECT CONCAT('issued-', qt.queue_id) AS id
+        FROM queue_ticket qt
+        INNER JOIN department d ON d.department_id = qt.department_id
+        WHERE d.department_id = ? AND qt.issued_at IS NOT NULL
+        UNION ALL
+        SELECT CONCAT('completed-', qt.queue_id) AS id
+        FROM queue_ticket qt
+        INNER JOIN department d ON d.department_id = qt.department_id
+        WHERE d.department_id = ? AND qt.completed_at IS NOT NULL
+      ) AS activity
+      WHERE activity.id = ?
+      LIMIT 1
+      `,
+      [department.department_id, department.department_id, notificationId]
+    );
+    if (!matches.length) {
+      return res.status(404).json({ success: false, message: "Notification not found." });
+    }
+
+    await pool.query(
+      `INSERT INTO staff_notification_reads (user_id, notification_id, read_at)
+       VALUES (?, ?, CURRENT_TIMESTAMP)
+       ON DUPLICATE KEY UPDATE read_at = CURRENT_TIMESTAMP`,
+      [req.user.user_id, notificationId]
+    );
+    return res.json({ success: true, data: { id: notificationId, read: true, unread: false } });
+  } catch (error) {
+    console.error("MARK NOTIFICATION READ ERROR:", error);
+    return res.status(500).json({ success: false, message: "Failed to mark notification as read." });
+  }
+});
+
+router.put("/notifications/read-all", async (req, res) => {
+  try {
+    const department = await getNotificationDepartment(req, res, req.body?.departmentPrefix || null);
+    if (!department) return;
+    await ensureNotificationReadTable();
+    const [rows] = await pool.query(
+      `
+      SELECT activity.id
+      FROM (
+        SELECT CONCAT('issued-', qt.queue_id) AS id, qt.issued_at AS activity_at
+        FROM queue_ticket qt
+        INNER JOIN department d ON d.department_id = qt.department_id
+        WHERE d.department_id = ? AND qt.issued_at IS NOT NULL
+        UNION ALL
+        SELECT CONCAT('completed-', qt.queue_id) AS id, qt.completed_at AS activity_at
+        FROM queue_ticket qt
+        INNER JOIN department d ON d.department_id = qt.department_id
+        WHERE d.department_id = ? AND qt.completed_at IS NOT NULL
+      ) AS activity
+      ORDER BY activity.activity_at DESC
+      LIMIT 100
+      `,
+      [department.department_id, department.department_id]
+    );
+
+    if (rows.length) {
+      const placeholders = rows.map(() => "(?, ?, CURRENT_TIMESTAMP)").join(", ");
+      const params = rows.flatMap((row) => [req.user.user_id, row.id]);
+      await pool.query(
+        `INSERT INTO staff_notification_reads (user_id, notification_id, read_at)
+         VALUES ${placeholders}
+         ON DUPLICATE KEY UPDATE read_at = CURRENT_TIMESTAMP`,
+        params
+      );
+    }
+    return res.json({ success: true, data: { updated: rows.length } });
+  } catch (error) {
+    console.error("MARK ALL NOTIFICATIONS READ ERROR:", error);
+    return res.status(500).json({ success: false, message: "Failed to mark notifications as read." });
+  }
+});
 
 // ============================================================
 // CALL NEXT PATIENT

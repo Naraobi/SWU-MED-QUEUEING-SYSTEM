@@ -1,0 +1,12 @@
+{
+  "rules": {
+    "queues": {
+      "$departmentPrefix": {
+        ".read": true,
+        ".write": false
+      }
+    },
+    ".read": false,
+    ".write": false
+  }
+}

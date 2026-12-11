@@ -10,31 +10,29 @@ const { recordAudit } = require("../services/auditLogService");
 | to a small allowlist of admin-managed mutation routes; sign-ins,
 | sign-outs and queue actions record their own rows in their handlers.
 |
-| Identity comes from the same session the app already trusts: the
-| frontend sends X-Actor-* headers carrying the signed-in profile. The
-| mutation routes themselves are not token-gated (the app's existing
-| trust model), so this is the only way to attribute a change without a
-| broader auth refactor.
+| Actor identity is taken from req.user after authenticateRequest verifies
+| the Firebase ID token and loads the authoritative MySQL application row.
 |
 */
 
-function headerValue(req, name) {
-  const value = req.headers[name];
-
-  if (Array.isArray(value)) {
-    return value[0] || null;
+function auditActorFromRequest(req) {
+  const user = req.user;
+  if (!user) {
+    return {
+      actorId: null,
+      actorName: "Unauthenticated request",
+      actorRole: "unauthenticated",
+      actorEmail: null,
+      departmentId: null,
+    };
   }
 
-  return value || null;
-}
-
-function auditActorFromRequest(req) {
   return {
-    actorId: headerValue(req, "x-actor-id"),
-    actorName: headerValue(req, "x-actor-name"),
-    actorRole: headerValue(req, "x-actor-role"),
-    actorEmail: headerValue(req, "x-actor-email"),
-    departmentId: headerValue(req, "x-actor-department-id"),
+    actorId: user.user_id || req.firebaseUser?.uid || "unknown",
+    actorName: `${user.first_name || ""} ${user.last_name || ""}`.trim() || user.email || "Unknown user",
+    actorRole: user.role || "unknown",
+    actorEmail: user.email || null,
+    departmentId: user.department_id || null,
   };
 }
 

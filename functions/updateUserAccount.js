@@ -9,6 +9,20 @@ if (!admin.apps.length) {
   admin.initializeApp();
 }
 
+const db = admin.firestore();
+
+async function isTrustedSuperadmin(uid) {
+  const direct = await db.collection('users').doc(uid).get();
+  let profile = direct.exists ? direct.data() : null;
+  if (!profile) {
+    const matches = await db.collection('users').where('firebase_uid', '==', uid).limit(1).get();
+    if (!matches.empty) profile = matches.docs[0].data();
+  }
+  const role = typeof profile?.role === 'object' ? profile.role?.role : profile?.role;
+  return String(role || '').trim().toLowerCase() === 'superadmin'
+    && String(profile?.status || 'active').toLowerCase() === 'active';
+}
+
 exports.updateUserAccount = onCall(
   {
     cors: true,
@@ -21,6 +35,9 @@ exports.updateUserAccount = onCall(
           'unauthenticated',
           'You must be signed in to update a user.'
         );
+      }
+      if (!(await isTrustedSuperadmin(request.auth.uid))) {
+        throw new HttpsError('permission-denied', 'Only active superadmins may update account identity.');
       }
 
       const data = request.data || {};

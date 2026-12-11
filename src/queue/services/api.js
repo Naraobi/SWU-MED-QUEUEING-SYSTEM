@@ -2,6 +2,7 @@ import { API_URL } from './apiBase';
 import { offlineFetch } from './offlineFetch';
 import { addPendingOperation, getOfflineData, saveOfflineData } from './offlineStorage';
 import { getAuditActorHeaders } from './auditActor';
+import { authorizedFetch as fetch } from './authorizedFetch';
 
 /* ============================================================================
    DEMO DATA
@@ -1148,7 +1149,20 @@ export async function fetchNotifications(
   }
 }
 
-export async function markAllNotificationsRead() {
+export async function markNotificationRead(departmentPrefix, notificationId) {
+  if (!departmentPrefix || !notificationId) return false;
+  const response = await fetch(
+    `${API_URL}/staff-queue/notifications/${encodeURIComponent(departmentPrefix)}/${encodeURIComponent(notificationId)}/read`,
+    { method: 'PUT' }
+  );
+  const result = await response.json();
+  if (!response.ok || !result.success) {
+    throw new Error(result.message || 'Failed to mark notification as read.');
+  }
+  return true;
+}
+
+export async function markAllNotificationsRead(departmentPrefix) {
   try {
     const response =
       await fetch(
@@ -1158,29 +1172,22 @@ export async function markAllNotificationsRead() {
           headers: {
             'Content-Type':
               'application/json'
-          }
+          },
+          body: JSON.stringify({ departmentPrefix }),
         }
       )
 
     const result =
       await response.json()
 
-    if (!response.ok) {
+    if (!response.ok || !result.success) {
       throw new Error(
         result.message ||
           'Failed to mark notifications as read.'
       )
     }
 
-    return Array.isArray(
-      result
-    )
-      ? result
-      : Array.isArray(
-          result.data
-        )
-        ? result.data
-        : []
+    return result.data || true
   } catch (error) {
     console.error(
       'Mark notifications read error:',

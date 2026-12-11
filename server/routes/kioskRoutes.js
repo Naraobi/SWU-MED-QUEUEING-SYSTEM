@@ -21,6 +21,12 @@ const {
 } = require("../middleware/authMiddleware");
 
 const router = express.Router();
+const { createFailureRateLimiter } = require("../middleware/rateLimiters");
+const kioskPinRateLimit = createFailureRateLimiter({
+  limit: 5,
+  globalLimit: 20,
+  dimension: (req) => req.params?.id || "unknown",
+});
 
 /*
 |--------------------------------------------------------------------------
@@ -33,7 +39,7 @@ const router = express.Router();
 |--------------------------------------------------------------------------
 */
 
-router.post("/:id/verify-pin", async (req, res) => {
+router.post("/:id/verify-pin", kioskPinRateLimit, async (req, res) => {
   try {
     const { pin } = req.body;
 
@@ -227,7 +233,7 @@ router.get(
 |--------------------------------------------------------------------------
 */
 
-router.get("/", async (req, res) => {
+router.get("/", authenticateRequest, authorizeRoles("admin", "superadmin"), async (req, res) => {
   try {
     const kiosks = await getKiosks();
 
@@ -282,7 +288,7 @@ router.get(
   }
 );
 
-router.get("/:id", async (req, res) => {
+router.get("/:id", authenticateRequest, authorizeRoles("admin", "superadmin"), async (req, res) => {
   try {
     const kiosk = await getKioskById(req.params.id);
 
@@ -316,7 +322,7 @@ router.get("/:id", async (req, res) => {
 |--------------------------------------------------------------------------
 */
 
-router.post("/", async (req, res) => {
+router.post("/", authenticateRequest, authorizeRoles("admin", "superadmin"), async (req, res) => {
   try {
     const kiosk = await createKiosk(req.body);
 
@@ -345,7 +351,7 @@ router.post("/", async (req, res) => {
 |--------------------------------------------------------------------------
 */
 
-router.put("/:id", async (req, res) => {
+router.put("/:id", authenticateRequest, authorizeRoles("admin", "superadmin"), async (req, res) => {
   try {
     const kiosk = await updateKiosk(
       req.params.id,
@@ -384,7 +390,7 @@ router.put("/:id", async (req, res) => {
 |--------------------------------------------------------------------------
 */
 
-router.delete("/:id", async (req, res) => {
+router.delete("/:id", authenticateRequest, authorizeRoles("superadmin"), async (req, res) => {
   try {
     const deleted = await deleteKiosk(req.params.id);
 

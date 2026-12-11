@@ -2,6 +2,7 @@ import { API_URL } from './apiBase';
 import { offlineFetch } from './offlineFetch';
 import { getOfflineData, saveOfflineData } from './offlineStorage';
 import { getAuditActorHeaders } from './auditActor';
+import { authorizedFetch as fetch } from './authorizedFetch';
 
 async function applyDepartmentCache(action, department) {
   const envelope = await getOfflineData('api:departments');

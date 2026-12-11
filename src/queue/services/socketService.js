@@ -1,11 +1,34 @@
 
 import { io } from "socket.io-client";
+import { onIdTokenChanged } from "firebase/auth";
+import { auth } from "../../firebase";
 import { API_BASE_URL } from "./apiBase";
 
 const SOCKET_URL = API_BASE_URL;
 
 const socket = io(SOCKET_URL, {
-  autoConnect: true,
+  autoConnect: false,
+});
+
+let authGeneration = 0;
+onIdTokenChanged(auth, async (user) => {
+  const generation = ++authGeneration;
+  if (!user) {
+    socket.auth = {};
+    socket.disconnect();
+    return;
+  }
+  try {
+    const token = await user.getIdToken();
+    if (generation !== authGeneration) return;
+    socket.auth = { token };
+    if (socket.connected) socket.disconnect();
+    socket.connect();
+  } catch (error) {
+    console.error("Could not authenticate queue socket:", error);
+    socket.auth = {};
+    socket.disconnect();
+  }
 });
 
 console.log("SOCKET SERVICE LOADED:", SOCKET_URL);
@@ -19,7 +42,7 @@ socket.on("disconnect", (reason) => {
 });
 
 export function connectSocket() {
-  if (!socket.connected) {
+  if (auth.currentUser && !socket.connected) {
     socket.connect();
   }
 

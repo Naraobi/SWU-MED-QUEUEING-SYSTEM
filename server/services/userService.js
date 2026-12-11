@@ -21,6 +21,20 @@ const {
 
 const USERS_COLLECTION = "users";
 
+// Security Rules resolve a caller by Firebase UID. Keep that trusted mirror
+// alongside the existing MySQL-user-id document used by legacy screens.
+async function syncUidProfile(profile) {
+  if (!profile?.firebase_uid) return;
+  await db.collection(USERS_COLLECTION).doc(profile.firebase_uid).set({
+    ...profile,
+    user_id: profile.user_id,
+    firebase_uid: profile.firebase_uid,
+    role: typeof profile.role === "object" ? profile.role.role : profile.role,
+    status: toFrontendStatus(profile.status),
+    updated_at: new Date().toISOString(),
+  }, { merge: true });
+}
+
 /*
 |--------------------------------------------------------------------------
 | STATUS HELPERS
@@ -1480,6 +1494,8 @@ if (mode === "firebase" || mode === "mysql") {
             now,
         });
 
+      await syncUidProfile(profile);
+
       console.log(
         `Firestore user profile created: ${profile.user_id}`
       );
@@ -2032,6 +2048,8 @@ async function updateUser(
           }
         );
 
+      await syncUidProfile(updatedUser);
+
       console.log(
         `Firestore user profile updated: ${userId}`
       );
@@ -2307,6 +2325,10 @@ async function deleteUser(userId) {
 
     if (existingUser.firebase_uid) {
       try {
+        await db.collection(USERS_COLLECTION).doc(existingUser.firebase_uid).set(
+          { status: "Inactive", updated_at: new Date().toISOString() },
+          { merge: true }
+        );
         await auth.deleteUser(
           existingUser.firebase_uid
         );
@@ -2366,6 +2388,10 @@ async function deleteUser(userId) {
         .doc(userId)
         .delete();
 
+      if (existingUser.firebase_uid) {
+        await db.collection(USERS_COLLECTION).doc(existingUser.firebase_uid).delete();
+      }
+
       console.log(
         `Firestore user profile deleted: ${userId}`
       );
@@ -2417,6 +2443,10 @@ async function deleteUser(userId) {
 
     if (existingUser.firebase_uid) {
       try {
+        await db.collection(USERS_COLLECTION).doc(existingUser.firebase_uid).set(
+          { status: "Inactive", updated_at: new Date().toISOString() },
+          { merge: true }
+        );
         await auth.deleteUser(
           existingUser.firebase_uid
         );
@@ -2475,6 +2505,10 @@ async function deleteUser(userId) {
         )
         .doc(userId)
         .delete();
+
+      if (existingUser.firebase_uid) {
+        await db.collection(USERS_COLLECTION).doc(existingUser.firebase_uid).delete();
+      }
 
       console.log(
         `Firestore user profile deleted: ${userId}`

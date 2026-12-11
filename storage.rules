@@ -1,0 +1,51 @@
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+    function signedIn() { return request.auth != null; }
+    function profile() {
+      return signedIn()
+        ? firestore.get(/databases/(default)/documents/users/$(request.auth.uid)).data
+        : {};
+    }
+    function activeUser() {
+      return signedIn() && profile().get('status', 'active').lower() == 'active';
+    }
+    function role() {
+      return profile().get('role', '') is string
+        ? profile().get('role', '').lower()
+        : profile().get('role', {}).get('role', '').lower();
+    }
+    function admin() { return activeUser() && role() in ['admin', 'superadmin']; }
+    function canManageKiosk(kioskId) {
+      return (activeUser() && role() == 'superadmin')
+        || (admin() && profile().get('kiosk_id', '') == kioskId);
+    }
+
+    // Public displays and queue call stations must load uploaded media.
+    // Mutations require an active application admin and bounded media types.
+    match /tv-videos/{kioskId}/{fileName=**} {
+      allow read: if true;
+      allow write: if canManageKiosk(kioskId) && request.resource != null
+        && request.resource.size <= 500 * 1024 * 1024
+        && request.resource.contentType.matches('video/(mp4|webm)');
+      allow delete: if canManageKiosk(kioskId);
+    }
+    match /tv-videos/{kioskId} {
+      allow read: if true;
+      allow write: if canManageKiosk(kioskId) && request.resource != null
+        && request.resource.size <= 500 * 1024 * 1024
+        && request.resource.contentType.matches('video/(mp4|webm)');
+      allow delete: if canManageKiosk(kioskId);
+    }
+    match /call-sounds/{kioskId}/{fileName} {
+      allow read: if true;
+      allow write: if canManageKiosk(kioskId) && request.resource != null
+        && request.resource.size <= 5 * 1024 * 1024
+        && request.resource.contentType.matches('(audio/.*|video/(mp4|ogg))');
+      allow delete: if canManageKiosk(kioskId);
+    }
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}

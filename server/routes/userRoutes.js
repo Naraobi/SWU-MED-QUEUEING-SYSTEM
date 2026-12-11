@@ -14,8 +14,42 @@ const {
 
 // Import Firebase Authentication from the initialized config.
 const { auth } = require("../config/firebase");
+const pool = require("../config/mysql");
 
 const router = express.Router();
+const { authenticateRequest, authorizeRoles } = require("../middleware/authMiddleware");
+
+// Every user endpoint requires a verified Firebase ID token. Administrative
+// operations below add role checks; /profile remains available to its owner.
+router.use(authenticateRequest);
+
+async function requireDepartmentStaff(req, res, userId = null, payload = {}) {
+  if (req.user.role === "superadmin") return { ...payload };
+  if (req.user.role !== "admin" || !req.user.department_id) {
+    res.status(403).json({ success: false, message: "You are not authorized to manage staff." });
+    return null;
+  }
+  if (userId) {
+    const target = await getUserById(userId);
+    if (!target || String(target.department_id) !== String(req.user.department_id)
+      || String(target.role).toLowerCase() !== "staff") {
+      res.status(403).json({ success: false, message: "You may manage staff only in your department." });
+      return null;
+    }
+  }
+  if (payload.department_id && String(payload.department_id) !== String(req.user.department_id)) {
+    res.status(403).json({ success: false, message: "Staff must belong to your department." });
+    return null;
+  }
+  if (payload.role_id) {
+    const [roles] = await pool.query("SELECT role FROM `role` WHERE role_id = ? LIMIT 1", [payload.role_id]);
+    if (!roles.length || String(roles[0].role).toLowerCase() !== "staff") {
+      res.status(403).json({ success: false, message: "Admins may assign staff roles only." });
+      return null;
+    }
+  }
+  return { ...payload, role: "Staff", department_id: req.user.department_id };
+}
 
 /*
 |--------------------------------------------------------------------------
@@ -26,9 +60,13 @@ const router = express.Router();
 |
 */
 
-router.get("/", async (req, res) => {
+router.get("/", authorizeRoles("admin", "superadmin"), async (req, res) => {
   try {
-    const users = await getUsers();
+    const allUsers = await getUsers();
+    const users = req.user.role === "superadmin" ? allUsers : allUsers.filter(
+      (user) => String(user.department_id) === String(req.user.department_id)
+        && String(user.role).toLowerCase() === "staff"
+    );
 
     return res.json({
       success: true,
@@ -200,7 +238,7 @@ const decodedToken = await auth.verifyIdToken(token);
 |
 */
 
-router.get("/by-email/:email", async (req, res) => {
+router.get("/by-email/:email", authorizeRoles("superadmin"), async (req, res) => {
   try {
     const email = decodeURIComponent(req.params.email);
 
@@ -242,7 +280,7 @@ router.get("/by-email/:email", async (req, res) => {
 |
 */
 
-router.get("/department/:departmentId", async (req, res) => {
+router.get("/department/:departmentId", authorizeRoles("admin", "superadmin"), async (req, res) => {
   try {
     const { departmentId } = req.params;
 
@@ -251,6 +289,9 @@ router.get("/department/:departmentId", async (req, res) => {
         success: false,
         message: "Department ID is required",
       });
+    }
+    if (req.user.role === "admin" && String(departmentId) !== String(req.user.department_id)) {
+      return res.status(403).json({ success: false, message: "You may view staff only in your department." });
     }
 
     const staff = await getStaffByDepartment(departmentId);
@@ -279,9 +320,13 @@ router.get("/department/:departmentId", async (req, res) => {
 |
 */
 
-router.get("/:id", async (req, res) => {
+router.get("/:id", authorizeRoles("admin", "superadmin"), async (req, res) => {
   try {
     const user = await getUserById(req.params.id);
+
+    if (req.user.role === "admin" && (!user || String(user.department_id) !== String(req.user.department_id) || String(user.role).toLowerCase() !== "staff")) {
+      return res.status(403).json({ success: false, message: "You may view staff only in your department." });
+    }
 
     if (!user) {
       return res.status(404).json({
@@ -314,18 +359,23 @@ router.get("/:id", async (req, res) => {
 |
 */
 
-router.post("/", async (req, res) => {
+router.post("/", authorizeRoles("admin", "superadmin"), async (req, res) => {
   try {
+    const payload = await requireDepartmentStaff(req, res, null, req.body || {});
+    if (!payload) return;
     // Browser outbox retries carry a stable user ID. Return the existing
     // profile when the original create committed but its response was lost.
     if (req.body?.client_sync_id && req.body?.user_id) {
       const existing = await getUserById(req.body.user_id);
       if (existing) {
+        if (req.user.role === "admin" && (String(existing.department_id) !== String(req.user.department_id) || String(existing.role).toLowerCase() !== "staff")) {
+          return res.status(403).json({ success: false, message: "You may manage staff only in your department." });
+        }
         return res.json({ success: true, message: "User was already created.", data: existing });
       }
     }
 
-    const user = await createUser(req.body);
+    const user = await createUser(payload);
 
     return res.status(201).json({
       success: true,
@@ -366,11 +416,13 @@ router.post("/", async (req, res) => {
 |
 */
 
-router.put("/:id", async (req, res) => {
+router.put("/:id", authorizeRoles("admin", "superadmin"), async (req, res) => {
   try {
+    const payload = await requireDepartmentStaff(req, res, req.params.id, req.body || {});
+    if (!payload) return;
     const user = await updateUser(
       req.params.id,
-      req.body
+      payload
     );
 
     if (!user) {
@@ -419,7 +471,7 @@ router.put("/:id", async (req, res) => {
 |
 */
 
-router.delete("/:id", async (req, res) => {
+router.delete("/:id", authorizeRoles("admin", "superadmin"), async (req, res) => {
   try {
     const userId = req.params.id;
 
@@ -430,6 +482,10 @@ router.delete("/:id", async (req, res) => {
     */
 
     const user = await getUserById(userId);
+
+    if (req.user.role === "admin" && (!user || String(user.department_id) !== String(req.user.department_id) || String(user.role).toLowerCase() !== "staff")) {
+      return res.status(403).json({ success: false, message: "You may delete staff only in your department." });
+    }
 
     if (!user) {
       return res.status(404).json({
@@ -449,9 +505,7 @@ router.delete("/:id", async (req, res) => {
       req.body?.reason ||
       "";
 
-    const deletedBy =
-      req.body?.deletedBy ||
-      "superadmin";
+    const deletedBy = `${req.user.first_name || ""} ${req.user.last_name || ""}`.trim() || req.user.email || req.user.role;
 
     /*
     |--------------------------------------------------------------------------

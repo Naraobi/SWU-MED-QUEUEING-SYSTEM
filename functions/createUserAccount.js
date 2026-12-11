@@ -11,6 +11,22 @@ if (!admin.apps.length) {
 
 const db = admin.firestore();
 
+async function trustedCallerRole(uid) {
+  // Older application profiles are keyed by MySQL user_id; newer callable
+  // profiles are keyed by Firebase UID. Resolve only records matching the
+  // verified Firebase identity, never request.data.profile.
+  const byUid = await db.collection('users').doc(uid).get();
+  let profile = byUid.exists ? byUid.data() : null;
+  if (!profile) {
+    const matches = await db.collection('users')
+      .where('firebase_uid', '==', uid).limit(1).get();
+    if (!matches.empty) profile = matches.docs[0].data();
+  }
+  if (!profile || String(profile.status || 'active').toLowerCase() !== 'active') return null;
+  const role = typeof profile.role === 'object' ? profile.role?.role : profile.role;
+  return String(role || '').trim().toLowerCase();
+}
+
 exports.createUserAccount = onCall(
   {
     cors: true,
@@ -25,6 +41,14 @@ exports.createUserAccount = onCall(
         );
       }
 
+      const callerRole = await trustedCallerRole(request.auth.uid);
+      if (!callerRole) {
+        throw new HttpsError('permission-denied', 'An active application profile is required.');
+      }
+      if (!['admin', 'superadmin'].includes(callerRole)) {
+        throw new HttpsError('permission-denied', 'Only administrators may create accounts.');
+      }
+
       const data = request.data || {};
 
       const email = String(data.email || '')
@@ -34,6 +58,15 @@ exports.createUserAccount = onCall(
       const password = String(data.password || '');
 
       const profile = data.profile || {};
+      const requestedRole = String(
+        typeof profile.role === 'object' ? profile.role?.role : profile.role || 'staff'
+      ).trim().toLowerCase();
+      if (!['staff', 'admin', 'superadmin'].includes(requestedRole)) {
+        throw new HttpsError('invalid-argument', 'Invalid account role.');
+      }
+      if (requestedRole !== 'staff' && callerRole !== 'superadmin') {
+        throw new HttpsError('permission-denied', 'Only superadmins may assign privileged roles.');
+      }
 
       // Validate email
       if (!email) {
@@ -106,11 +139,9 @@ exports.createUserAccount = onCall(
             contact_number:
               profile.contact_number || '',
 
-            role:
-              profile.role || 'Staff',
+            role: requestedRole,
 
-            role_id:
-              profile.role_id || null,
+            role_id: requestedRole === 'staff' ? profile.role_id || null : null,
 
             position:
               profile.position ?? null,

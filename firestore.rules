@@ -1,0 +1,53 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() { return request.auth != null; }
+    function profile() {
+      return signedIn()
+        ? get(/databases/$(database)/documents/users/$(request.auth.uid)).data
+        : {};
+    }
+    function activeUser() {
+      return signedIn() && profile().get('status', 'active').lower() == 'active';
+    }
+    function role() {
+      return profile().get('role', '') is string
+        ? profile().get('role', '').lower()
+        : profile().get('role', {}).get('role', '').lower();
+    }
+    function admin() { return activeUser() && role() in ['admin', 'superadmin']; }
+    function superadmin() { return activeUser() && role() == 'superadmin'; }
+    function canManageKiosk(kioskId) {
+      return superadmin() || (admin() && profile().get('kiosk_id', '') == kioskId);
+    }
+
+    match /users/{userId} {
+      allow get: if signedIn() && (request.auth.uid == userId || superadmin());
+      allow list: if superadmin();
+      allow create, delete: if false;
+      allow update: if superadmin() || (
+        signedIn() && request.auth.uid == userId &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'first_name', 'last_name', 'mi', 'contact_number', 'updated_at'
+        ])
+      );
+    }
+
+    match /roles/{roleId} {
+      allow read, write: if superadmin();
+    }
+
+    // TV and kiosk clients need settings for public displays. Only an
+    // authenticated application administrator can change those settings.
+    match /kiosks/{kioskId}/settings/{settingId} {
+      allow read: if true;
+      allow write: if canManageKiosk(kioskId);
+    }
+
+    // Queue and patient records are served through the API, which applies
+    // ticket-level public access and staff authorization as appropriate.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

@@ -1,6 +1,9 @@
 const express = require("express");
 
 const router = express.Router();
+const { authenticateRequest, authorizeRoles } = require("../middleware/authMiddleware");
+
+router.use(authenticateRequest);
 
 const {
   getPositions,
@@ -84,7 +87,7 @@ router.get("/:positionId", async (req, res) => {
 |--------------------------------------------------------------------------
 */
 
-router.post("/", async (req, res) => {
+router.post("/", authorizeRoles("superadmin"), async (req, res) => {
   try {
     const position =
       await createPosition(
@@ -120,6 +123,7 @@ router.post("/", async (req, res) => {
 
 router.put(
   "/:positionId",
+  authorizeRoles("superadmin"),
   async (req, res) => {
     try {
       const position =
@@ -164,6 +168,7 @@ router.put(
 
 router.delete(
   "/:positionId",
+  authorizeRoles("superadmin"),
   async (req, res) => {
     try {
       const result =

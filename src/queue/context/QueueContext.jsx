@@ -46,6 +46,7 @@ export function QueueProvider({ children }) {
 
   const [notifications, setNotifications] = useState([])
   const [toasts, setToasts] = useState([])
+  const notificationDepartmentRef = useRef(null)
 
   /* ==========================================================================
      TIMER
@@ -80,6 +81,7 @@ export function QueueProvider({ children }) {
 
   const refresh = useCallback(async (departmentPrefix, range, options = {}) => {
     const silent = Boolean(options.silent)
+    notificationDepartmentRef.current = departmentPrefix || null
 
     if (!departmentPrefix) {
       setWaitingQueue([])
@@ -609,17 +611,42 @@ export function QueueProvider({ children }) {
      MARK ALL NOTIFICATIONS READ
      ========================================================================== */
 
-  const markAllNotificationsRead =
-    async () => {
-      const updated =
-        await api.markAllNotificationsRead()
-
-      setNotifications(
-        Array.isArray(updated)
-          ? updated
-          : []
-      )
+  const markAllNotificationsRead = useCallback(async () => {
+    const departmentPrefix = notificationDepartmentRef.current
+    if (!departmentPrefix) return false
+    try {
+      const result = await api.markAllNotificationsRead(departmentPrefix)
+      if (result === false) return false
+      setNotifications((current) => current.map((notification) => ({
+        ...notification,
+        read: true,
+        unread: false,
+      })))
+      return true
+    } catch (error) {
+      console.error('Failed to mark all notifications read:', error)
+      return false
     }
+  }, [])
+
+  const markAsRead = useCallback(async (notificationId) => {
+    const departmentPrefix = notificationDepartmentRef.current
+    if (!departmentPrefix || !notificationId) return false
+    const notification = notifications.find((item) => String(item.id || item._id) === String(notificationId))
+    if (!notification || notification.read) return true
+    try {
+      await api.markNotificationRead(departmentPrefix, notificationId)
+      setNotifications((current) => current.map((item) =>
+        String(item.id || item._id) === String(notificationId)
+          ? { ...item, read: true, unread: false }
+          : item
+      ))
+      return true
+    } catch (error) {
+      console.error('Failed to mark notification read:', error)
+      return false
+    }
+  }, [notifications])
 
   /* ==========================================================================
      UNREAD NOTIFICATION COUNT
@@ -676,6 +703,8 @@ export function QueueProvider({ children }) {
     notifications,
     unreadCount,
     markAllNotificationsRead,
+    markAllAsRead: markAllNotificationsRead,
+    markAsRead,
 
     /* Toasts */
     toasts,

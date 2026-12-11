@@ -5,6 +5,12 @@ const pool = require("../config/mysql");
 const { db } = require("../config/firebase");
 
 const router = express.Router();
+const { createRequestRateLimiter } = require("../middleware/rateLimiters");
+const queueIssueRateLimit = createRequestRateLimiter([
+  { name: "queue-ip-hour", max: 12000, windowMs: 60 * 60 * 1000, key: (req) => req.ip || req.socket?.remoteAddress || "unknown" },
+  { name: "queue-kiosk-minute", max: 120, windowMs: 60 * 1000, key: (req) => `${req.ip || req.socket?.remoteAddress || "unknown"}:${req.body?.kiosk_id || "unknown"}` },
+  { name: "queue-kiosk-global-minute", max: 300, windowMs: 60 * 1000, key: (req) => req.body?.kiosk_id || "unknown" },
+]);
 const {
   triggerQueuePrediction,
 } = require("../services/queueTicketService");
@@ -62,7 +68,7 @@ router.get("/departments/:kioskId", async (req, res) => {
 });
 
 
-router.post("/queue", async (req, res) => {
+router.post("/queue", queueIssueRateLimit, async (req, res) => {
   const {
     kiosk_id,
     kiosk_name,
