@@ -1320,15 +1320,15 @@ export default function TvDisplay() {
       {/* HEADER */}
 
       <header className="sticky top-0 z-30 flex shrink-0 items-center justify-between border-b border-[#E5E7EB] bg-white px-6 py-3">
-        <div className="flex items-center gap-3">
+        <div className="flex flex-col items-center gap-1">
           <Logo
             src={logo}
             fallbackSrc={logoTransparent}
             size="tv"
             alt={systemName}
-            className="object-left"
+            className="object-center"
           />
-          <p className="hidden text-sm font-semibold text-[#4B5563] sm:block">
+          <p className="text-sm font-semibold text-center text-[#4B5563]">
             {systemName}
           </p>
         </div>
