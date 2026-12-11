@@ -42,10 +42,34 @@ async function counterForRequest(req, res, counterId) {
   return null;
 }
 
+async function counterForAssignment(req, res, counterId) {
+  const role = userRole(req);
+  if (!["staff", "admin", "superadmin"].includes(role)) {
+    res.status(403).json({ success: false, message: "You are not authorized to assign counters." });
+    return null;
+  }
+  const counter = await getCounterById(counterId);
+  if (!counter) {
+    res.status(404).json({ success: false, message: "Counter not found" });
+    return null;
+  }
+  if (role === "superadmin") return counter;
+  if (String(counter.department_id || "") !== String(req.user.department_id || "")) {
+    res.status(403).json({ success: false, message: "You may assign counters only in your department." });
+    return null;
+  }
+  if (role === "staff" && counter.assigned_staff_id
+    && String(counter.assigned_staff_id) !== String(req.user.user_id || "")) {
+    res.status(403).json({ success: false, message: "This counter is assigned to another staff member." });
+    return null;
+  }
+  return counter;
+}
+
 async function assignedStaffMatchesDepartment(staffId, departmentId) {
   if (!staffId) return true;
   const [rows] = await pool.query(
-    "SELECT user_id FROM `user` WHERE user_id = ? AND department_id = ? AND LOWER(role) = 'staff' LIMIT 1",
+    "SELECT u.user_id FROM `user` u INNER JOIN `role` r ON r.role_id = u.role_id WHERE u.user_id = ? AND u.department_id = ? AND LOWER(r.role) = 'staff' LIMIT 1",
     [staffId, departmentId]
   );
   return rows.length > 0;
@@ -67,7 +91,7 @@ router.get("/", async (req, res) => {
       ? counters
       : role === "admin"
         ? counters.filter((counter) => String(counter.department_id) === String(req.user.department_id || ""))
-        : counters.filter((counter) => String(counter.assigned_staff_id || "") === String(req.user.user_id || ""));
+        : counters.filter((counter) => String(counter.department_id || "") === String(req.user.department_id || ""));
 
     return res.status(200).json({
       success: true,
@@ -175,7 +199,7 @@ router.get(
 
 router.post(
   "/:id/assign",
-  authorizeRoles("admin", "superadmin"),
+  authorizeRoles("staff", "admin", "superadmin"),
   async (req, res) => {
     try {
       const { id } = req.params;
@@ -195,7 +219,10 @@ router.post(
         });
       }
 
-      const counter = await counterForRequest(req, res, id);
+      if (userRole(req) === "staff" && String(staff_id) !== String(req.user.user_id || "")) {
+        return res.status(403).json({ success: false, message: "Staff may assign a counter only to themselves." });
+      }
+      const counter = await counterForAssignment(req, res, id);
       if (!counter) return;
       if (!(await assignedStaffMatchesDepartment(staff_id, counter.department_id))) {
         return res.status(400).json({ success: false, message: "Assigned staff must be staff in the counter's department." });
@@ -259,7 +286,7 @@ router.post(
 
 router.post(
   "/:id/release",
-  authorizeRoles("admin", "superadmin"),
+  authorizeRoles("staff", "admin", "superadmin"),
   async (req, res) => {
     try {
       const { id } = req.params;
@@ -279,6 +306,9 @@ router.post(
         });
       }
 
+      if (userRole(req) === "staff" && String(staff_id) !== String(req.user.user_id || "")) {
+        return res.status(403).json({ success: false, message: "Staff may release only their own counter assignment." });
+      }
       const counter = await counterForRequest(req, res, id);
       if (!counter) return;
       const result =

@@ -19,6 +19,19 @@ const {
   estimateForNewTicket,
 } = require("../services/waitTimeEstimator");
 
+router.get("/public-kiosks", async (_req, res) => {
+  try {
+    res.set("Cache-Control", "no-store");
+    const [rows] = await pool.query(
+      "SELECT kiosk_id, name FROM `kiosk` WHERE LOWER(COALESCE(status, 'active')) = 'active' ORDER BY name ASC"
+    );
+    return res.json({ success: true, data: rows });
+  } catch (error) {
+    console.error("GET PUBLIC KIOSKS ERROR:", error);
+    return res.status(500).json({ success: false, message: "Failed to retrieve public kiosks." });
+  }
+});
+
 router.get("/departments/:kioskId", async (req, res) => {
   const { kioskId } = req.params;
 
@@ -64,6 +77,86 @@ router.get("/departments/:kioskId", async (req, res) => {
       message: "Failed to load departments.",
       error: error.message,
     });
+  }
+});
+
+// Public, read-only data for lobby TV displays. Keep this response limited
+// to queue numbers and terminal numbers; the protected staff queue API also
+// returns patient records and must not be used by an unauthenticated display.
+router.get("/display-queue/:kioskId", async (req, res) => {
+  const { kioskId } = req.params;
+  if (!kioskId) {
+    return res.status(400).json({ success: false, message: "Kiosk ID is required." });
+  }
+
+  try {
+    res.set("Cache-Control", "no-store");
+    const [departments] = await pool.query(
+      `SELECT department_id, name, prefix
+       FROM department
+       WHERE kiosk_id = ? AND status = 'active'
+       ORDER BY name ASC`,
+      [kioskId]
+    );
+    if (!departments.length) return res.json({ success: true, data: [] });
+
+    const [waitingRows] = await pool.query(
+      `SELECT qt.department_id, qt.queue_number, qt.status, qt.is_priority, qt.queue_sequence
+       FROM queue_ticket qt
+       INNER JOIN department d ON d.department_id = qt.department_id
+       WHERE d.kiosk_id = ? AND d.status = 'active'
+         AND DATE(qt.issued_at) = CURDATE() AND qt.status = 'waiting'
+       ORDER BY qt.department_id, qt.is_priority DESC, qt.queue_sequence ASC`,
+      [kioskId]
+    );
+    const [servingRows] = await pool.query(
+      `SELECT qt.department_id, qt.queue_number, qt.status, qt.is_priority,
+              c.counter_number, qt.called_at
+       FROM queue_ticket qt
+       INNER JOIN department d ON d.department_id = qt.department_id
+       LEFT JOIN counter c ON c.counter_id = qt.counter_id
+       WHERE d.kiosk_id = ? AND d.status = 'active'
+         AND DATE(qt.issued_at) = CURDATE() AND qt.status IN ('called', 'serving')
+       ORDER BY qt.department_id, qt.called_at DESC`,
+      [kioskId]
+    );
+
+    const waitingByDepartment = new Map();
+    for (const row of waitingRows) {
+      const key = String(row.department_id);
+      if (!waitingByDepartment.has(key)) waitingByDepartment.set(key, []);
+      waitingByDepartment.get(key).push({
+        queue_number: row.queue_number,
+        status: row.status,
+        is_priority: Boolean(row.is_priority),
+        queue_sequence: row.queue_sequence,
+      });
+    }
+    const servingByDepartment = new Map();
+    for (const row of servingRows) {
+      const key = String(row.department_id);
+      if (!servingByDepartment.has(key)) servingByDepartment.set(key, {
+        queue_number: row.queue_number,
+        status: row.status,
+        is_priority: Boolean(row.is_priority),
+        counter_number: row.counter_number,
+        called_at: row.called_at,
+      });
+    }
+
+    return res.json({
+      success: true,
+      data: departments.map((department) => ({
+        department,
+        queue: {
+          waitingQueue: waitingByDepartment.get(String(department.department_id)) || [],
+          currentlyServing: servingByDepartment.get(String(department.department_id)) || null,
+        },
+      })),
+    });
+  } catch (error) {
+    console.error("GET PUBLIC DISPLAY QUEUE ERROR:", error);
+    return res.status(500).json({ success: false, message: "Failed to load display queue." });
   }
 });
 

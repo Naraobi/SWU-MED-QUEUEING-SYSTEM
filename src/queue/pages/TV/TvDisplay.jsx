@@ -15,11 +15,9 @@ import {
 } from 'lucide-react';
 
 import {
-  getKiosks,
-  getPatientDepartments,
-  getTerminals,
+  getPublicKiosks,
+  getPublicKioskQueue,
 } from '../../services/backendApi';
-import { fetchQueueState } from '../../services/api';
 import Logo from '../../components/Logo';
 import logoTransparent from '../../../assets/logo-transparent.png';
 import { usePatientBranding } from '../../services/patientBranding';
@@ -40,7 +38,6 @@ import {
   useCallSoundMode,
 } from '../../utils/callSound';
 import { useLanguage } from '../../services/language';
-import { joinDepartment, onQueueUpdated } from '../../services/socketService';
 
 /*
  * SWUMed TV Display — one screen per kiosk.
@@ -383,7 +380,6 @@ function useClock() {
 
 function useKioskQueue(kioskId) {
   const [state, setState] = useState({ loading: true, error: null, departments: [] });
-  const terminals = useRef(new Map());
   const loadingNow = useRef(false);
 
   const load = useCallback(async () => {
@@ -395,53 +391,35 @@ function useKioskQueue(kioskId) {
     loadingNow.current = true;
 
     try {
-      if (terminals.current.size === 0) {
-        const rows = await getTerminals().catch(() => []);
-        (Array.isArray(rows) ? rows : rows?.data || []).forEach((t) => {
-          const id = t.counter_id || t.id;
-          if (id) terminals.current.set(String(id), t.counter_number ?? '');
-        });
-      }
-
-      const list = await getPatientDepartments(kioskId);
-
-      const results = await Promise.all(
-        (Array.isArray(list) ? list : [])
-          .filter((d) => d.prefix)
-          // A stable order, so cards keep their place between polls even
-          // though the server may return the list in a different order.
-          .sort(
-            (a, b) =>
-              String(a.name || '').localeCompare(String(b.name || '')) ||
-              String(a.department_id || a.prefix || '').localeCompare(
-                String(b.department_id || b.prefix || '')
-              )
-          )
-          .map(async (department) => {
-            try {
-              const queue = await fetchQueueState(department.prefix);
-              return { department, queue };
-            } catch {
-              return { department, queue: { waitingQueue: [], currentlyServing: null } };
-            }
-          })
-      );
+      const results = await getPublicKioskQueue(kioskId);
 
       setState({
         loading: false,
         error: null,
         departments: results.map(({ department, queue }) => {
-          const serving = queue.currentlyServing;
-          const waiting = queue.waitingQueue || [];
+          const rawServing = queue.currentlyServing;
+          const serving = rawServing
+            ? {
+                ...rawServing,
+                id: rawServing.queue_number,
+                uniqueKey: rawServing.queue_number,
+                isPriority: Boolean(rawServing.is_priority),
+                calledAt: rawServing.called_at || null,
+              }
+            : null;
+          const waiting = (queue.waitingQueue || []).map((ticket) => ({
+            ...ticket,
+            id: ticket.queue_number,
+            uniqueKey: ticket.queue_number,
+            isPriority: Boolean(ticket.is_priority),
+          }));
 
           return {
             id: department.department_id || department.prefix,
             name: department.name || 'Department',
             code: department.prefix || '',
             serving,
-            servingTerminal: serving?.counterId
-              ? terminals.current.get(String(serving.counterId))
-              : null,
+            servingTerminal: serving?.counter_number ?? null,
             priority: waiting.filter(isPriority),
             regular: waiting.filter((t) => !isPriority(t)),
           };
@@ -456,40 +434,12 @@ function useKioskQueue(kioskId) {
 
   useEffect(() => {
     if (!kioskId) return undefined;
-    let cancelled = false;
-
-    async function setup() {
-      await load();
-      if (cancelled) return;
-
-      try {
-        const list = await getPatientDepartments(kioskId);
-        (Array.isArray(list) ? list : [])
-          .filter((d) => d?.prefix)
-          .forEach((d) => joinDepartment(d.prefix));
-      } catch {
-        // Non-fatal: polling still keeps data fresh.
-      }
-    }
-
-    setup();
+    void load();
     const timer = setInterval(load, POLL_MS);
 
     return () => {
-      cancelled = true;
       clearInterval(timer);
     };
-  }, [kioskId, load]);
-
-  useEffect(() => {
-    if (!kioskId) return undefined;
-
-    const unsubscribe = onQueueUpdated(() => {
-      // Re-fetch immediately when staff calls/recalls/completes/etc.
-      load();
-    });
-
-    return unsubscribe;
   }, [kioskId, load]);
 
   return state;
@@ -937,7 +887,7 @@ function KioskPicker() {
   const [error, setError] = useState(null);
 
   useEffect(() => {
-    getKiosks()
+    getPublicKiosks()
       .then((rows) => setKiosks(Array.isArray(rows) ? rows : []))
       .catch((e) => setError(e?.message || 'Unable to load kiosks.'));
   }, []);
@@ -990,7 +940,7 @@ function useKioskName(kioskId, enabled) {
 
     let cancelled = false;
 
-    getKiosks()
+    getPublicKiosks()
       .then((rows) => {
         const kiosk = (Array.isArray(rows) ? rows : []).find(
           (item) => String(item.kiosk_id) === String(kioskId)

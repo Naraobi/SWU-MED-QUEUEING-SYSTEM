@@ -35,6 +35,7 @@ import {
 import { db } from '../../../firebase';
 import { getUsers } from '../../services/backendApi';
 import { API_URL as API_BASE_URL } from '../../services/apiBase';
+import { authorizedFetch } from '../../services/authorizedFetch';
 import AddRoleModal, {
   scopePermissions,
 } from '../../components/modals/AddRoleModal';
@@ -465,7 +466,7 @@ export default function RoleManagement() {
   };
 
 const fetchRolesFromNode = async () => {
-  const response = await fetch(`${API_BASE_URL}/roles`);
+  const response = await authorizedFetch(`${API_BASE_URL}/roles`);
 
   const result = await parseApiResponse(
     response,
@@ -495,7 +496,7 @@ const createRoleInNode = async (roleData) => {
     role: roleData.role,
     role_name: roleData.role_name,
   });
-    const response = await fetch(`${API_BASE_URL}/roles`, {
+    const response = await authorizedFetch(`${API_BASE_URL}/roles`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -519,7 +520,7 @@ const createRoleInNode = async (roleData) => {
   };
 
   const updateRoleInNode = async (roleId, roleData) => {
-    const response = await fetch(
+    const response = await authorizedFetch(
       `${API_BASE_URL}/roles/${encodeURIComponent(roleId)}`,
       {
         method: 'PUT',
@@ -546,7 +547,7 @@ const createRoleInNode = async (roleData) => {
   };
 
   const deleteRoleFromNode = async (roleId) => {
-    const response = await fetch(
+    const response = await authorizedFetch(
       `${API_BASE_URL}/roles/${encodeURIComponent(roleId)}`,
       {
         method: 'DELETE',

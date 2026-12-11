@@ -640,6 +640,28 @@ export async function getPatientDepartments(kioskId) {
   return result.data;
 }
 
+export async function getPublicKiosks() {
+  const response = await fetch(`${API_URL}/patients/public-kiosks`, { cache: "no-store" });
+  const result = await response.json();
+  if (!response.ok || !result.success) {
+    throw new Error(result.message || "Failed to retrieve public kiosks");
+  }
+  return Array.isArray(result.data) ? result.data : [];
+}
+
+export async function getPublicKioskQueue(kioskId) {
+  if (!kioskId) throw new Error("Kiosk ID is required");
+  const response = await fetch(
+    `${API_URL}/patients/display-queue/${encodeURIComponent(kioskId)}`,
+    { cache: "no-store" }
+  );
+  const result = await response.json();
+  if (!response.ok || !result.success) {
+    throw new Error(result.message || "Failed to retrieve display queue");
+  }
+  return Array.isArray(result.data) ? result.data : [];
+}
+
 export async function createPatientQueue(queueData) {
   if (!queueData) {
     throw new Error("Queue data is required");
