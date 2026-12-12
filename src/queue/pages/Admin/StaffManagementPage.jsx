@@ -332,6 +332,9 @@ export default function StaffManagementPage() {
   const [confirmDelete, setConfirmDelete] =
     useState(false);
 
+  const [deleteReason, setDeleteReason] = useState('');
+  const [deleteError, setDeleteError] = useState(null);
+
   const [page, setPage] =
     useState(1);
 
@@ -1042,6 +1045,8 @@ export default function StaffManagementPage() {
   function closeModal() {
     setModal(null);
     setConfirmDelete(false);
+    setDeleteReason('');
+    setDeleteError(null);
 
     setForm({
       ...EMPTY_FORM,
@@ -1471,6 +1476,12 @@ export default function StaffManagementPage() {
       return;
     }
 
+    const reason = deleteReason.trim();
+    if (!reason) {
+      setDeleteError('Please provide a reason before deleting this staff member.');
+      return;
+    }
+
     const sameDepartmentId =
       modal.user.department_id &&
       adminDepartmentRecord?.department_id &&
@@ -1497,7 +1508,7 @@ export default function StaffManagementPage() {
       !sameDepartmentId &&
       !sameDepartmentName
     ) {
-      setError(
+      setDeleteError(
         'You can only delete staff belonging to your own department.'
       );
       return;
@@ -1506,11 +1517,12 @@ export default function StaffManagementPage() {
     setConfirmDelete(false);
     setSaving(true);
     setError(null);
+    setDeleteError(null);
 
     try {
       await deleteUser(
         modal.user.user_id,
-        `Removed by ${adminDepartment} admin via Staff Management`
+        reason
       );
 
       closeModal();
@@ -1524,10 +1536,11 @@ export default function StaffManagementPage() {
         err
       );
 
-      setError(
+      setDeleteError(
         err?.message ||
           'Failed to delete staff.'
       );
+      setConfirmDelete(true);
     } finally {
       setSaving(false);
     }
@@ -2000,21 +2013,10 @@ export default function StaffManagementPage() {
 
                 {/* ROLE */}
 
-                <label className={labelClass}>
-                  {t('staff.modal.role')}
-
-                  <select
-                    className={
-                      fieldClass
-                    }
-                    value="Staff"
-                    disabled
-                  >
-                    <option value="Staff">
-                      Staff
-                    </option>
-                  </select>
-                </label>
+                <div>
+                  <label className={labelClass}>{t('staff.modal.role')}</label>
+                  <div className={`${fieldClass} bg-[#F1F3F5] text-[#4B5563]`}>Staff</div>
+                </div>
 
               </div>
 
@@ -2273,25 +2275,43 @@ export default function StaffManagementPage() {
       {confirmDelete && (
         <div className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-900/40 px-4">
 
-          <div className="w-full max-w-sm rounded-lg border border-[#E5E7EB] bg-white p-6 text-center shadow-xl">
+          <div className="w-full max-w-md overflow-hidden rounded-2xl bg-white shadow-2xl">
+            <div className="px-6 pb-4 pt-6 text-center">
+              <h2 className="text-xl font-bold text-[#1F2937]">{t('staff.deleteModal.title')}</h2>
+              <p className="mx-auto mt-3 max-w-sm text-sm leading-6 text-[#4B5563]">
+                {t('staff.deleteModal.body')} Please provide a reason before continuing.
+              </p>
+            </div>
 
-            <h2 className="text-lg font-bold text-[#1F2937]">
-              {t('staff.deleteModal.title')}
-            </h2>
+            <div className="px-6 pb-5 text-left">
+              <label htmlFor="admin-staff-delete-reason" className="mb-2 block text-sm font-semibold text-[#1F2937]">
+                Reason for Deletion <span className="text-[#9D0A0E]">*</span>
+              </label>
+              <textarea
+                id="admin-staff-delete-reason"
+                value={deleteReason}
+                onChange={(event) => {
+                  setDeleteReason(event.target.value);
+                  setDeleteError(null);
+                }}
+                rows={4}
+                placeholder="Enter reason for deletion"
+                className="w-full resize-none rounded-lg border border-[#E5E7EB] bg-[#F8F9FA] px-3 py-2.5 text-sm text-[#1F2937] placeholder:text-[#9CA3AF] focus:border-[#9D0A0E] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#9D0A0E]/20"
+              />
+              {deleteError && <p className="mt-2 text-sm text-red-600">{deleteError}</p>}
+            </div>
 
-            <p className="mt-2 text-xs text-[#4B5563]">
-              {t('staff.deleteModal.body')}
-            </p>
-
-            <div className="mt-5 flex gap-2">
+            <div className="flex items-center justify-end gap-3 border-t border-[#E5E7EB] bg-[#F8F9FA] px-6 py-4">
 
               <button
                 type="button"
-                onClick={() =>
-                  setConfirmDelete(false)
-                }
+                onClick={() => {
+                  setConfirmDelete(false);
+                  setDeleteReason('');
+                  setDeleteError(null);
+                }}
                 disabled={saving}
-                className="flex-1 rounded-md border border-[#E5E7EB] bg-white px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50 disabled:opacity-50"
+                className="rounded-lg border border-[#E5E7EB] bg-white px-5 py-2 text-sm font-medium text-[#4B5563] hover:bg-[#F1F3F5] disabled:opacity-50"
               >
                 {t('common.cancel')}
               </button>
@@ -2299,8 +2319,8 @@ export default function StaffManagementPage() {
               <button
                 type="button"
                 onClick={deleteUserRow}
-                disabled={saving}
-                className="flex-1 rounded-md bg-[#9D0A0E] px-4 py-2 text-xs font-semibold text-white hover:bg-[#7d0809] disabled:opacity-50"
+                disabled={saving || !deleteReason.trim()}
+                className="rounded-lg bg-[#9D0A0E] px-5 py-2 text-sm font-semibold text-white hover:bg-[#7d0809] disabled:opacity-50"
               >
                 {saving ? t('common.deleting') : t('common.delete')}
               </button>

@@ -1166,18 +1166,9 @@
     }
 
     function openEdit(terminal) {
-      // A terminal can be left pointing at a staff member who has since
-      // moved to another department. That staff member no longer appears
-      // in `departmentStaff`, so the dropdown can't actually select them -
-      // treat the assignment as unassigned instead of leaving a stale,
-      // unselectable value in the form.
-      const assignedStillInDepartment = departmentStaff.some(
-        (person) => String(person.user_id) === String(terminal.assigned_staff_id)
-      );
-
       setForm({
-        assigned_staff_id: assignedStillInDepartment ? terminal.assigned_staff_id : '',
         counter_number: String(terminal.counter_number ?? ''),
+        status: terminal.status || 'active',
       });
       setError(null);
       setModal({ type: 'edit', terminal });
@@ -1208,13 +1199,12 @@
           department_id: adminDepartment.department_id,
           counter_number: Number(form.counter_number),
           prefix: adminDepartment.prefix || 'T',
-          assigned_staff_id: form.assigned_staff_id || null,
-          status:
-            modal?.type === 'edit'
-              ? form.assigned_staff_id
-                ? 'active'
-                : 'inactive'
-              : form.status || 'active',
+          assigned_staff_id: modal?.type === 'edit'
+            ? modal.terminal.assigned_staff_id || null
+            : null,
+          status: modal?.type === 'edit'
+            ? form.status || modal.terminal.status || 'active'
+            : form.status || 'active',
         };
 
         if (modal?.type === 'edit') {
@@ -1513,30 +1503,12 @@
               </header>
 
               <div className="space-y-4 p-5">
-                {/* ASSIGNED TO */}
-                <label className="block text-xs font-semibold text-slate-600">
-                  {t('terminal.assignedTo')}
-
-                  <select
-                    value={form.assigned_staff_id}
-                    onChange={(e) => setForm((f) => ({ ...f, assigned_staff_id: e.target.value }))}
-                    className="mt-1 w-full rounded-md border border-[#E5E7EB] bg-slate-50 px-3 py-2 text-xs text-slate-700 outline-none focus:border-[#9D0A0E]"
-                  >
-                    <option value="">{t('common.unassigned')}</option>
-                    {departmentStaff.map((person) => (
-                      <option key={person.user_id} value={person.user_id}>
-                        {person.first_name} {person.last_name}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-
                 {/* LOCATION */}
                 <label className="block text-xs font-semibold text-slate-600">
                   {t('terminal.location')}
 
                   <div className="mt-1 w-full rounded-md border border-[#E5E7EB] bg-slate-50 px-3 py-2 text-xs text-slate-700">
-                    {t('terminal.kiosk')}
+                    {adminKiosk?.name || adminDepartment?.kiosk_name || (adminDepartment?.kiosk_id ? `Kiosk ${adminDepartment.kiosk_id}` : t('common.unassigned'))}
                   </div>
                 </label>
 
@@ -1544,13 +1516,9 @@
                 <label className="block text-xs font-semibold text-slate-600">
                   {t('terminal.terminalNumber')}
 
-                  <input
-                    type="number"
-                    min={1}
-                    value={form.counter_number}
-                    onChange={(e) => setForm((f) => ({ ...f, counter_number: e.target.value }))}
-                    className="mt-1 w-full rounded-md border border-[#E5E7EB] bg-slate-50 px-3 py-2 text-xs text-slate-700 outline-none focus:border-[#9D0A0E]"
-                  />
+                  <div className="mt-1 w-full rounded-md border border-[#E5E7EB] bg-slate-50 px-3 py-2 text-xs text-slate-700">
+                    {form.counter_number}
+                  </div>
                 </label>
               </div>
 
@@ -1565,14 +1533,9 @@
                   {t('terminal.deleteTerminal')}
                 </button>
 
-                <div className="flex gap-2">
-                  <button type="button" onClick={closeModal} disabled={saving} className="rounded-md border border-[#E5E7EB] bg-white px-4 py-2 text-xs font-semibold text-slate-600 disabled:opacity-50">
-                    {t('common.cancel')}
-                  </button>
-                  <button type="button" onClick={saveTerminal} disabled={saving} className="rounded-md bg-[#9D0A0E] px-4 py-2 text-xs font-semibold text-white hover:bg-[#7d0809] disabled:opacity-50">
-                    {saving ? t('common.saving') : t('common.save')}
-                  </button>
-                </div>
+                <button type="button" onClick={closeModal} disabled={saving} className="rounded-md border border-[#E5E7EB] bg-white px-4 py-2 text-xs font-semibold text-slate-600 disabled:opacity-50">
+                  {t('common.cancel')}
+                </button>
               </footer>
             </section>
           </div>

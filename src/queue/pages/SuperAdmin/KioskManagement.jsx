@@ -23,6 +23,7 @@ import {
   getStaffByDepartment,
   createKiosk,
   createTerminal,
+  deleteTerminal,
   remotelyUnlockKiosk,
   updateTerminal,
   getKioskUnlockStatus,
@@ -253,6 +254,8 @@ return result;
   });
 
   const [savingTerminal, setSavingTerminal] = useState(false);
+  const [deletingTerminal, setDeletingTerminal] = useState(false);
+  const [confirmDeleteTerminal, setConfirmDeleteTerminal] = useState(false);
   const [terminalError, setTerminalError] = useState(null);
 
   // =============================================
@@ -802,6 +805,35 @@ async function handleSaveKiosk() {
       setTerminalError(err.message || 'Failed to save terminal.');
     } finally {
       setSavingTerminal(false);
+    }
+  }
+
+  async function handleDeleteTerminal() {
+    if (!terminalModal?.counter_id) return;
+
+    try {
+      setDeletingTerminal(true);
+      setTerminalError(null);
+      await deleteTerminal(terminalModal.counter_id);
+      setTerminals((current) =>
+        current.filter((terminal) => String(terminal.counter_id) !== String(terminalModal.counter_id))
+      );
+      setConfirmDeleteTerminal(false);
+      setTerminalModal(null);
+      setTerminalForm({
+        terminalName: '',
+        counterNumber: '',
+        prefix: '',
+        terminalCode: '',
+        status: 'active',
+        assignedStaffId: '',
+      });
+    } catch (err) {
+      console.error('DELETE TERMINAL ERROR:', err);
+      setTerminalError(err.message || 'Failed to delete terminal.');
+      setConfirmDeleteTerminal(false);
+    } finally {
+      setDeletingTerminal(false);
     }
   }
 
@@ -1594,7 +1626,7 @@ const unlockStatus =
                 <input
                   type="text"
                   value={terminalForm.terminalName}
-                  readOnly={terminalModal.mode === 'add'}
+                  readOnly
                   onChange={(event) =>
                     setTerminalForm((prev) => ({
                       ...prev,
@@ -1605,9 +1637,7 @@ const unlockStatus =
                     }))
                   }
                   placeholder="3"
-                  className={`w-full rounded-lg border border-[#E5E7EB] px-3 py-2.5 text-sm outline-none transition focus:border-[#9D0A0E] focus:ring-2 focus:ring-[#9D0A0E]/10 ${
-                    terminalModal.mode === 'add' ? 'bg-[#F8F9FA]' : ''
-                  }`}
+                  className="w-full rounded-lg border border-[#E5E7EB] bg-[#F8F9FA] px-3 py-2.5 text-sm outline-none"
                 />
               </div>
 
@@ -1714,7 +1744,18 @@ const unlockStatus =
               </div>
             </div>
 
-            <div className="flex justify-end gap-3 border-t border-[#E5E7EB] px-6 py-4">
+            <div className="flex items-center justify-between gap-3 border-t border-[#E5E7EB] px-6 py-4">
+              {terminalModal.mode === 'edit' ? (
+                <button
+                  type="button"
+                  onClick={() => setConfirmDeleteTerminal(true)}
+                  disabled={savingTerminal || deletingTerminal}
+                  className="rounded-lg border border-red-200 px-4 py-2 text-sm font-medium text-red-700 hover:bg-red-50 disabled:opacity-60"
+                >
+                  Delete Terminal
+                </button>
+              ) : <span />}
+              <div className="flex gap-3">
               <button
                 type="button"
                 onClick={() => setTerminalModal(null)}
@@ -1740,6 +1781,35 @@ const unlockStatus =
                     Add Terminal
                   </>
                 )}
+              </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+      {confirmDeleteTerminal && terminalModal && (
+        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-900/50 px-4">
+          <div className="w-full max-w-sm rounded-xl bg-white p-6 shadow-2xl">
+            <h3 className="text-lg font-semibold text-[#1F2937]">Delete terminal?</h3>
+            <p className="mt-2 text-sm text-[#4B5563]">
+              This permanently deletes Terminal {terminalForm.terminalName} from the database.
+            </p>
+            <div className="mt-5 flex justify-end gap-3">
+              <button
+                type="button"
+                onClick={() => setConfirmDeleteTerminal(false)}
+                disabled={deletingTerminal}
+                className="rounded-lg border border-[#E5E7EB] px-4 py-2 text-sm font-medium text-[#1F2937] disabled:opacity-60"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleDeleteTerminal}
+                disabled={deletingTerminal}
+                className="rounded-lg bg-[#9D0A0E] px-4 py-2 text-sm font-medium text-white disabled:opacity-60"
+              >
+                {deletingTerminal ? 'Deleting...' : 'Delete Terminal'}
               </button>
             </div>
           </div>

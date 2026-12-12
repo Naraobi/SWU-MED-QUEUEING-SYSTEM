@@ -986,7 +986,7 @@ async function updateCounter(
 }
 
 // =====================================================
-// DELETE COUNTER (soft delete to preserve history / allow number reuse)
+// DELETE COUNTER
 // =====================================================
 
 async function deleteCounter(
@@ -1024,17 +1024,10 @@ async function deleteCounter(
         await db
           .collection(COUNTER_COLLECTION)
           .doc(counterId)
-          .set(
-            {
-              status: "deleted",
-              assigned_staff_id: null,
-              updated_at: new Date(),
-            },
-            { merge: true }
-          );
+          .delete();
 
         console.log(
-          `Counter ${counterId} soft-deleted in Firebase.`
+          `Counter ${counterId} deleted from Firebase.`
         );
       } catch (firebaseError) {
         console.error(
@@ -1049,18 +1042,12 @@ async function deleteCounter(
     }
 
     await pool.query(
-      `
-      UPDATE counter
-      SET status = 'deleted',
-          assigned_staff_id = NULL,
-          updated_at = CURRENT_TIMESTAMP
-      WHERE counter_id = ?
-      `,
+      `DELETE FROM counter WHERE counter_id = ?`,
       [counterId]
     );
 
     console.log(
-      `Counter ${counterId} soft-deleted in MySQL.`
+      `Counter ${counterId} deleted from MySQL.`
     );
 
     return {
