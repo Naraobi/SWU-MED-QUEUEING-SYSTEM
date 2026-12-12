@@ -120,6 +120,18 @@
     return '';
   }
 
+  export function terminalDisplayName(terminal) {
+    if (!terminal) return '';
+    const prefix = String(terminal.prefix || '').trim();
+    const number = terminal.counter_number;
+    if (!prefix) return number ? `Terminal ${number}` : '';
+    if (number === null || number === undefined || number === '') return prefix;
+    const suffix = String(number);
+    return prefix === suffix || prefix.endsWith(`-${suffix}`) || prefix.endsWith(` ${suffix}`)
+      ? prefix
+      : `${prefix.replace(/[-\s]+$/, '')}-${suffix}`;
+  }
+
   export function findDepartmentForUser(departments, user) {
     if (!Array.isArray(departments)) {
       return null;
@@ -514,7 +526,7 @@
           );
 
     const selectedTerminalLabel = selectedTerminalRecord
-      ? selectedTerminalRecord.prefix || `Terminal ${selectedTerminalRecord.counter_number}`
+      ? terminalDisplayName(selectedTerminalRecord)
       : null;
 
     const totalWaiting = stats?.waiting || waitingQueue.length || 0;
@@ -540,7 +552,7 @@
               <option value="all">All Terminals</option>
               {departmentTerminals.map((terminal) => (
                 <option key={terminal.counter_id} value={terminal.counter_id}>
-                  {terminal.prefix || `Terminal ${terminal.counter_number}`}
+                  {terminalDisplayName(terminal)}
                 </option>
               ))}
             </select>
@@ -658,7 +670,7 @@
 
                 {departmentTerminals.map((terminal) => {
                   const ticket = activeTicketsByTerminal[String(terminal.counter_id)] || null;
-                  const label = terminal.prefix || `Terminal ${terminal.counter_number}`;
+                  const label = terminalDisplayName(terminal);
                   const isOffline = normalizeRole(terminal.status) !== 'active';
                   const priority = ticket ? isPriorityTicket(ticket.id) : false;
 
@@ -1195,7 +1207,7 @@
         const payload = {
           department_id: adminDepartment.department_id,
           counter_number: Number(form.counter_number),
-          prefix: `${adminDepartment.prefix || 'T'}-${form.counter_number}`,
+          prefix: adminDepartment.prefix || 'T',
           assigned_staff_id: form.assigned_staff_id || null,
           status:
             modal?.type === 'edit'
@@ -1215,7 +1227,7 @@
         await loadAll();
       } catch (err) {
         console.error('Failed to save terminal:', err);
-        setError(err?.message || 'Failed to save counter.');
+        setError(err?.message || 'Failed to save terminal.');
       } finally {
         setSaving(false);
       }
@@ -1235,7 +1247,7 @@
         await loadAll();
       } catch (err) {
         console.error('Failed to delete terminal:', err);
-        setError(err?.message || 'Failed to delete counter.');
+        setError(err?.message || 'Failed to delete terminal.');
         setSaving(false);
       }
     }
@@ -1323,7 +1335,7 @@
                         onClick={() => openEdit(terminal)}
                         className="cursor-pointer border-t border-[#C3C6D7] hover:bg-slate-50"
                       >
-                        <td className="px-5 py-3 text-[11px] font-semibold text-[#1F2937]">{terminal.prefix || `T-${terminal.counter_number}`}</td>
+                        <td className="px-5 py-3 text-[11px] font-semibold text-[#1F2937]">{terminalDisplayName(terminal)}</td>
                         <td className="px-5 py-3 text-[11px] text-[#4B5563]">{assigned ? `${assigned.first_name} ${assigned.last_name}` : t('common.unassigned')}</td>
                         <td className="px-5 py-3 text-[11px] text-[#4B5563]">{adminKiosk?.name || '--'}</td>
                         <td className="px-5 py-3 text-[11px] text-[#4B5563]">{assigned ? t('common.stat.staff') : '--'}</td>

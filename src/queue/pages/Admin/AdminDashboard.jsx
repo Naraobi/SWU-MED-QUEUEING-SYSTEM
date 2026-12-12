@@ -31,6 +31,7 @@ import DashboardFilter from './DashboardFilter';
 import {
   SettingsExactCreatePinModal,
   SettingsExactPinSuccessModal,
+  terminalDisplayName,
 } from './AdminScreens';
 
 import { THEME } from './adminHelpers';
@@ -799,9 +800,7 @@ export default function AdminDashboard() {
     () =>
       terminalRecords.map((terminal) => ({
         id: String(terminal.counter_id),
-        name:
-          terminal.prefix ||
-          `Terminal ${terminal.counter_number}`,
+        name: terminalDisplayName(terminal),
       })),
     [terminalRecords]
   );
@@ -991,7 +990,7 @@ export default function AdminDashboard() {
           terminalByCounterId[String(ticket.counterId)] || null;
 
         const terminalLabelText = terminal
-          ? terminal.prefix || `Terminal ${terminal.counter_number}`
+          ? terminalDisplayName(terminal)
           : ticket.terminal || '--';
 
         const operator = terminal?.assigned_staff_id

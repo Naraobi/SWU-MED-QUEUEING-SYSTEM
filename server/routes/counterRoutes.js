@@ -457,11 +457,10 @@ router.post(
   authorizeRoles("admin", "superadmin"),
   async (req, res) => {
     try {
+      // Admins always create terminals in the department from their
+      // authenticated database profile; never trust a department supplied
+      // by the client form. Superadmins may choose the department.
       const departmentId = userRole(req) === "admin" ? req.user.department_id : req.body?.department_id;
-      if (userRole(req) === "admin" && req.body?.department_id
-        && String(req.body.department_id) !== String(req.user.department_id || "")) {
-        return res.status(403).json({ success: false, message: "You may create counters only in your department." });
-      }
       if (!departmentId) {
         return res.status(400).json({ success: false, message: "Department ID is required." });
       }

@@ -550,8 +550,8 @@ async function createCounter(
     randomUUID();
 
   try {
-    // Pick the smallest available counter_number (>=1) in this kiosk scope
-    // among ACTIVE (non-deleted) counters, so numbers from deleted terminals can be reused.
+    // Follow the superadmin sequence: assign one more than the highest
+    // number already used in this kiosk. Deleted terminals are excluded.
     const [numRows] = await pool.query(
       `
       SELECT counter.counter_number
@@ -565,15 +565,12 @@ async function createCounter(
       [kioskId]
     );
 
-    const usedNumbers = new Set(
-      numRows
-        .map((r) => Number(r.counter_number))
-        .filter((n) => Number.isInteger(n) && n >= 1)
-    );
-    let parsedCounterNumber = 1;
-    while (usedNumbers.has(parsedCounterNumber)) {
-      parsedCounterNumber += 1;
-    }
+    const usedNumbers = numRows
+      .map((r) => Number(r.counter_number))
+      .filter((n) => Number.isInteger(n) && n >= 1);
+    const parsedCounterNumber = usedNumbers.length
+      ? Math.max(...usedNumbers) + 1
+      : 1;
 
     await pool.query(
       `
