@@ -8,7 +8,7 @@ import {
 
 
 import {
-  getKiosks,
+  getPublicKiosks,
   getPatientDepartments,
   getWaitingCount,
   createPatientQueue,
@@ -962,6 +962,7 @@ function SelectKioskScreen({
 
         {!loading &&
           kiosks.map((currentKiosk, index) => {
+            const isActive = String(currentKiosk.status || '').toLowerCase() === 'active';
             const Icon = getKioskIcon(
               currentKiosk.name
             );
@@ -980,6 +981,7 @@ function SelectKioskScreen({
               >
               <button
                 type="button"
+                disabled={!isActive}
                 onClick={() =>
                   onSelect(currentKiosk)
                 }
@@ -1022,7 +1024,7 @@ function SelectKioskScreen({
                   </div>
 
                   <p className={`text-xs ${isSelected ? 'text-white/70' : 'text-slate-400'}`}>
-                    Select this kiosk to continue.
+                    {isActive ? 'Select this kiosk to continue.' : 'Inactive · unavailable for queueing.'}
                   </p>
                 </div>
               </button>
@@ -2176,35 +2178,10 @@ export default function PatientView({
                ONLINE
             --------------------------------------------- */
 
-            data = await getKiosks();
+            data = await getPublicKiosks();
 
-            await saveOfflineData(
-              'kiosks',
-              data || []
-            );
           } catch (onlineError) {
-            /* ---------------------------------------------
-               OFFLINE FALLBACK
-            --------------------------------------------- */
-
-            console.warn(
-              'Unable to fetch kiosks from backend. Trying offline cache:',
-              onlineError
-            );
-
-            data =
-              await getOfflineData(
-                'kiosks'
-              );
-
-            if (
-              !data ||
-              !Array.isArray(data)
-            ) {
-              throw new Error(
-                'No cached kiosk data is available for offline use.'
-              );
-            }
+            throw onlineError;
           }
 
           /* ---------------------------------------------
@@ -2232,14 +2209,6 @@ export default function PatientView({
                   item.kiosk_id &&
                   item.name
               )
-              .filter(
-                (item) =>
-                  !item.status ||
-                  String(
-                    item.status
-                  ).toLowerCase() ===
-                    'active'
-              )
               .sort((a, b) =>
                 a.name.localeCompare(
                   b.name
@@ -2263,21 +2232,9 @@ export default function PatientView({
             error
           );
 
-          /*
-            Do not destroy already-loaded
-            kiosk data if a refresh fails.
-          */
-          setKiosks(
-            (currentKiosks) => {
-              if (
-                currentKiosks.length > 0
-              ) {
-                return currentKiosks;
-              }
-
-              return [];
-            }
-          );
+          // Never keep presenting an old kiosk snapshot as current when the
+          // authoritative request fails.
+          setKiosks([]);
 
           setKiosksError(
             error?.message ||
@@ -2654,6 +2611,7 @@ async function handleStart() {
   function handleKioskSelect(
     selectedKiosk
   ) {
+    if (String(selectedKiosk?.status || '').toLowerCase() !== 'active') return;
     setKiosk(
       selectedKiosk
     );
@@ -3076,7 +3034,7 @@ try {
           }
       
 onContinue={async () => {
-  if (!kiosk) {
+  if (!kiosk || String(kiosk.status || '').toLowerCase() !== 'active') {
     return;
   }
 

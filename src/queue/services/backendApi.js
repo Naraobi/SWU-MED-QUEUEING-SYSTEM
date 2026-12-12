@@ -249,7 +249,9 @@ export async function remotelyUnlockKiosk(firebaseUser, kioskId, pin) {
   return result;
 }
 export async function getKiosks() {
-  const response = await offlineFetch(`${API_URL}/kiosks`, {}, { cacheKey: 'api:kiosks' });
+  // The patient kiosk picker must reflect the current server state. Do not
+  // serve a cached kiosk list when this request fails.
+  const response = await fetch(`${API_URL}/kiosks`);
   const result = await response.json();
 
   if (!response.ok || !result.success) {

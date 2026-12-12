@@ -23,7 +23,7 @@ router.get("/public-kiosks", async (_req, res) => {
   try {
     res.set("Cache-Control", "no-store");
     const [rows] = await pool.query(
-      "SELECT kiosk_id, name FROM `kiosk` WHERE LOWER(COALESCE(status, 'active')) = 'active' ORDER BY name ASC"
+      "SELECT kiosk_id, name, status FROM `kiosk` ORDER BY name ASC"
     );
     return res.json({ success: true, data: rows });
   } catch (error) {
