@@ -1023,12 +1023,18 @@
           getKiosks(),
         ]);
 
-        setDepartments(departmentData || []);
-        setTerminals(terminalData || []);
-        setStaff(userData || []);
-        setKiosks(kioskData || []);
+        const departmentRows = Array.isArray(departmentData)
+          ? departmentData
+          : departmentData?.data || [];
+        const terminalRows = Array.isArray(terminalData)
+          ? terminalData
+          : terminalData?.data || [];
+        setDepartments(departmentRows);
+        setTerminals(terminalRows);
+        setStaff(Array.isArray(userData) ? userData : userData?.data || []);
+        setKiosks(Array.isArray(kioskData) ? kioskData : kioskData?.data || []);
 
-        const departmentRecord = findDepartmentForUser(departmentData, user);
+        const departmentRecord = findDepartmentForUser(departmentRows, user);
 
         if (departmentRecord?.prefix) {
           const state = await fetchQueueState(departmentRecord.prefix);
@@ -1052,14 +1058,25 @@
     }, [user?.department_id, user?.department]);
 
     const departmentTerminals = useMemo(() => {
-      if (!adminDepartment) {
-        return [];
-      }
+      const departmentId =
+        adminDepartment?.department_id ??
+        adminDepartment?.id ??
+        user?.department_id ??
+        user?.departmentId;
 
-      return terminals.filter(
-        (terminal) => String(terminal.department_id) === String(adminDepartment.department_id)
-      );
-    }, [terminals, adminDepartment]);
+      // GET /api/counters already scopes Admin results to the logged-in
+      // department. If the local department record is temporarily missing,
+      // keep those authorized results visible instead of hiding every row.
+      if (departmentId == null || departmentId === '') return terminals;
+
+      return terminals.filter((terminal) => {
+        const terminalDepartmentId =
+          terminal.department_id ??
+          terminal.departmentId ??
+          terminal.counter_department_id;
+        return String(terminalDepartmentId) === String(departmentId);
+      });
+    }, [terminals, adminDepartment, user]);
 
     const departmentStaff = useMemo(() => {
       if (!adminDepartment) {
@@ -1290,7 +1307,7 @@
                   setPage(1);
                 }}
                 placeholder={t('common.search')}
-                className="w-full rounded-md border border-[#E5E7EB] bg-slate-50 px-3 py-2 pr-9 text-xs outline-none focus:border-[#9D0A0E]"
+                className="w-full rounded-md border border-[#E5E7EB] bg-slate-50 px-3 py-2 pr-9 text-sm outline-none focus:border-[#9D0A0E]"
               />
               <Search size={14} className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-slate-400" />
             </div>
@@ -1299,7 +1316,7 @@
           <div className="overflow-x-auto">
             <table className="w-full min-w-[900px] text-left text-sm">
               <thead>
-                <tr className="border-b border-[#C3C6D7] bg-[#F7EEEE] text-[10px] font-semibold uppercase tracking-wide text-slate-500">
+                <tr className="border-b border-[#C3C6D7] bg-[#F7EEEE] text-xs font-semibold uppercase tracking-wide text-[#1F2937]">
                   <th className="px-5 py-3">{t('terminal.table.terminalNo')}</th>
                   <th className="px-5 py-3">{t('common.table.fullName')}</th>
                   <th className="px-5 py-3">{t('staff.table.kiosk')}</th>
@@ -1325,11 +1342,11 @@
                         onClick={() => openEdit(terminal)}
                         className="cursor-pointer border-t border-[#C3C6D7] hover:bg-slate-50"
                       >
-                        <td className="px-5 py-3 text-[11px] font-semibold text-[#1F2937]">{terminalDisplayName(terminal)}</td>
-                        <td className="px-5 py-3 text-[11px] text-[#4B5563]">{assigned ? `${assigned.first_name} ${assigned.last_name}` : t('common.unassigned')}</td>
-                        <td className="px-5 py-3 text-[11px] text-[#4B5563]">{adminKiosk?.name || '--'}</td>
-                        <td className="px-5 py-3 text-[11px] text-[#4B5563]">{assigned ? t('common.stat.staff') : '--'}</td>
-                        <td className="px-5 py-3 text-[11px] font-semibold uppercase tracking-wide text-[#4B5563]">
+                        <td className="px-5 py-3 text-sm font-semibold text-[#1F2937]">{terminalDisplayName(terminal)}</td>
+                        <td className="px-5 py-3 text-sm text-[#4B5563]">{assigned ? `${assigned.first_name} ${assigned.last_name}` : t('common.unassigned')}</td>
+                        <td className="px-5 py-3 text-sm text-[#4B5563]">{adminKiosk?.name || '--'}</td>
+                        <td className="px-5 py-3 text-sm text-[#4B5563]">{assigned ? t('common.stat.staff') : '--'}</td>
+                        <td className="px-5 py-3 text-sm font-semibold uppercase tracking-wide text-[#4B5563]">
                           {normalizeRole(terminal.status) === 'active' ? t('common.stat.active') : t('common.stat.inactive')}
                         </td>
                       </tr>
@@ -1504,20 +1521,20 @@
 
               <div className="space-y-4 p-5">
                 {/* LOCATION */}
-                <label className="block text-xs font-semibold text-slate-600">
+                <label className="block text-sm font-semibold text-slate-700">
                   {t('terminal.location')}
 
-                  <div className="mt-1 w-full rounded-md border border-[#E5E7EB] bg-slate-50 px-3 py-2 text-xs text-slate-700">
+                  <div className="mt-1 w-full rounded-md border border-[#E5E7EB] bg-slate-50 px-3 py-2.5 text-sm font-normal text-slate-700">
                     {adminKiosk?.name || adminDepartment?.kiosk_name || (adminDepartment?.kiosk_id ? `Kiosk ${adminDepartment.kiosk_id}` : t('common.unassigned'))}
                   </div>
                 </label>
 
                 {/* TERMINAL NUMBER */}
-                <label className="block text-xs font-semibold text-slate-600">
+                <label className="block text-sm font-semibold text-slate-700">
                   {t('terminal.terminalNumber')}
 
-                  <div className="mt-1 w-full rounded-md border border-[#E5E7EB] bg-slate-50 px-3 py-2 text-xs text-slate-700">
-                    {form.counter_number}
+                  <div className="mt-1 w-full rounded-md border border-[#E5E7EB] bg-slate-50 px-3 py-2.5 text-sm font-normal text-slate-700">
+                    {terminalDisplayName(modal.terminal)}
                   </div>
                 </label>
               </div>
