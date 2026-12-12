@@ -2534,6 +2534,18 @@ router.get(
           qt.completed_at,
           qt.counter_id,
 
+          (
+            SELECT sts.staff_id
+            FROM staff_terminal_session sts
+            WHERE sts.counter_id = qt.counter_id
+              AND qt.status = 'completed'
+              AND qt.completed_at IS NOT NULL
+              AND qt.completed_at >= sts.login_at
+              AND qt.completed_at < COALESCE(sts.logout_at, CURRENT_TIMESTAMP)
+            ORDER BY sts.login_at DESC, sts.session_id DESC
+            LIMIT 1
+          ) AS served_by_staff_id,
+
           c.prefix AS counter_prefix,
           c.counter_number,
 

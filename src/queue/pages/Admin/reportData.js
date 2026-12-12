@@ -15,7 +15,14 @@ export const DEFAULT_PAGE_SIZE = 4;
 
 export function terminalLabel(terminal) {
   if (!terminal) return '';
-  return terminal.prefix || `T-${terminal.counter_number}`;
+  const number = terminal.counter_number;
+  const prefix = String(terminal.prefix || '').trim();
+  if (prefix && number !== null && number !== undefined && number !== '') {
+    const suffix = String(number);
+    if (prefix === suffix || prefix.endsWith(`-${suffix}`) || prefix.endsWith(` ${suffix}`)) return prefix;
+    return `${prefix.replace(/[-\s]+$/, '')}-${number}`;
+  }
+  return prefix || (number !== null && number !== undefined ? `T-${number}` : '');
 }
 
 export function personName(person) {
@@ -136,7 +143,12 @@ export function buildReportRecords(
       })
       .filter(({ terminal }) => !idSet || (terminal && idSet.has(String(terminal.counter_id))))
       .map(({ person, terminal }) => {
-        const own = terminal ? rowsByTerminal(terminal) : [];
+        // A terminal can be reassigned over time. Attribute completed queues
+        // to the staff session active at completion, rather than its current
+        // assigned_staff_id.
+        const own = rows.filter(
+          (row) => String(row.served_by_staff_id || '') === String(person.user_id)
+        );
         const name = personName(person);
 
         return {
