@@ -2207,7 +2207,8 @@ export default function PatientView({
               .filter(
                 (item) =>
                   item.kiosk_id &&
-                  item.name
+                  item.name &&
+                  String(item.status || '').toLowerCase() === 'active'
               )
               .sort((a, b) =>
                 a.name.localeCompare(
