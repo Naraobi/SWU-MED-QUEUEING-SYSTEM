@@ -155,7 +155,7 @@ export function ReportsPage() {
   }));
   const [applied, setApplied] = useState(draft);
 
-  const [data, setData] = useState({ rows: [], terminals: [], staff: [], departmentName: '' });
+  const [data, setData] = useState({ rows: [], sessions: [], terminals: [], staff: [], departmentName: '' });
   const [status, setStatus] = useState('loading'); // loading | ready | error
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
@@ -174,7 +174,7 @@ export function ReportsPage() {
     setStatus('loading');
 
     try {
-      const [departments, users, terminalData, rows] = await Promise.all([
+      const [departments, users, terminalData, reportData] = await Promise.all([
         getDepartments(),
         getUsers(),
         getTerminals(),
@@ -186,7 +186,8 @@ export function ReportsPage() {
       const department = findDepartmentForUser(departments, user);
 
       setData({
-        rows: rows || [],
+        rows: reportData?.rows || [],
+        sessions: reportData?.sessions || [],
         departmentName: department?.name || user?.department || '',
         terminals: (terminalData || []).filter(
           (terminal) => department && String(terminal.department_id) === String(department.department_id)
@@ -230,6 +231,7 @@ export function ReportsPage() {
         rows: data.rows,
         terminals: data.terminals,
         staff: data.staff,
+        sessions: data.sessions,
         departmentName: data.departmentName,
         selectedIds: applied.terminals,
       }),

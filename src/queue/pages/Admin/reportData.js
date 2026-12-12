@@ -86,7 +86,7 @@ export function filterRowsByTerminals(rows, selectedIds) {
 
 export function buildReportRecords(
   type,
-  { rows, terminals, staff, departmentName, selectedIds }
+  { rows, terminals, staff, sessions = [], departmentName, selectedIds }
 ) {
   const filtered = filterRowsByTerminals(rows, selectedIds);
   const idSet = selectedIds ? new Set(selectedIds.map(String)) : null;
@@ -149,6 +149,11 @@ export function buildReportRecords(
         const own = rows.filter(
           (row) => String(row.served_by_staff_id || '') === String(person.user_id)
         );
+        const ownSessions = sessions.filter(
+          (session) =>
+            String(session.staff_id) === String(person.user_id) &&
+            (!idSet || idSet.has(String(session.counter_id)))
+        );
         const name = personName(person);
 
         return {
@@ -159,10 +164,10 @@ export function buildReportRecords(
           terminal: terminal ? terminalLabel(terminal) : '',
           served: countStatus(own, 'completed'),
           avgMin: averageMinutes(own),
-          // The database does not record login/logout times, so there is
-          // nothing real to show for these two columns.
-          loginAt: null,
-          logoutAt: null,
+          loginAt: ownSessions[0]?.login_at || null,
+          logoutAt: ownSessions.length
+            ? ownSessions[ownSessions.length - 1].logout_at || null
+            : null,
         };
       });
   }

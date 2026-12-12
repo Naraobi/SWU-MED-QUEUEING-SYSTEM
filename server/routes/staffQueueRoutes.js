@@ -2567,9 +2567,28 @@ router.get(
         [departmentId, startDate, endDate]
       );
 
+      const [sessions] = await pool.query(
+        `
+        SELECT
+          sts.session_id,
+          sts.staff_id,
+          sts.counter_id,
+          sts.login_at,
+          sts.logout_at
+        FROM staff_terminal_session sts
+        INNER JOIN counter c
+          ON c.counter_id = sts.counter_id
+        WHERE c.department_id = ?
+          AND sts.login_at >= CONCAT(?, ' 00:00:00')
+          AND sts.login_at < DATE_ADD(CONCAT(?, ' 00:00:00'), INTERVAL 1 DAY)
+        ORDER BY sts.login_at ASC, sts.session_id ASC
+        `,
+        [departmentId, startDate, endDate]
+      );
+
       return res.json({
         success: true,
-        data: rows,
+        data: { rows, sessions },
       });
     } catch (error) {
       console.error("GET admin report rows error:", error);
