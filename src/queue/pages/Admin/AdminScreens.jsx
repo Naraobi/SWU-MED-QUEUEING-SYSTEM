@@ -137,10 +137,11 @@
       return null;
     }
 
-    if (user?.department_id) {
+    const userDepartmentId = user?.department_id ?? user?.departmentId ?? user?.department?.department_id ?? user?.department?.id;
+    if (userDepartmentId) {
       const byId = departments.find(
         (department) =>
-          String(department.department_id) === String(user.department_id)
+          String(department.department_id ?? department.id ?? department.departmentId) === String(userDepartmentId)
       );
 
       if (byId) {
@@ -148,7 +149,7 @@
       }
     }
 
-    const departmentName = String(user?.department || '').trim().toLowerCase();
+    const departmentName = String(typeof user?.department === 'object' ? (user.department.department_name ?? user.department.name ?? '') : (user?.department ?? user?.department_name ?? '')).trim().toLowerCase();
 
     if (!departmentName) {
       return null;
@@ -157,7 +158,7 @@
     return (
       departments.find(
         (department) =>
-          String(department.name || '').trim().toLowerCase() === departmentName
+          String(department.department_name || department.name || '').trim().toLowerCase() === departmentName
       ) || null
     );
   }
@@ -1058,11 +1059,8 @@
     }, [user?.department_id, user?.department]);
 
     const departmentTerminals = useMemo(() => {
-      const departmentId =
-        adminDepartment?.department_id ??
-        adminDepartment?.id ??
-        user?.department_id ??
-        user?.departmentId;
+      const departmentId = adminDepartment?.department_id ?? adminDepartment?.id ?? adminDepartment?.departmentId ?? user?.department_id ?? user?.departmentId ?? user?.department?.department_id ?? user?.department?.id;
+      const departmentName = String(adminDepartment?.department_name ?? adminDepartment?.name ?? '').trim().toLowerCase();
 
       // GET /api/counters already scopes Admin results to the logged-in
       // department. If the local department record is temporarily missing,
@@ -1070,11 +1068,10 @@
       if (departmentId == null || departmentId === '') return terminals;
 
       return terminals.filter((terminal) => {
-        const terminalDepartmentId =
-          terminal.department_id ??
-          terminal.departmentId ??
-          terminal.counter_department_id;
-        return String(terminalDepartmentId) === String(departmentId);
+        const terminalDepartmentId = terminal.department_id ?? terminal.departmentId ?? terminal.counter_department_id ?? terminal.department?.department_id ?? terminal.department?.id;
+        if (departmentId != null && String(terminalDepartmentId) === String(departmentId)) return true;
+        const terminalDepartmentName = String(terminal.department_name ?? terminal.departmentName ?? terminal.department?.department_name ?? terminal.department?.name ?? '').trim().toLowerCase();
+        return Boolean(departmentName && terminalDepartmentName && terminalDepartmentName === departmentName);
       });
     }, [terminals, adminDepartment, user]);
 

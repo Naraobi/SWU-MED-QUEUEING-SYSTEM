@@ -486,7 +486,7 @@ function DepartmentModal({
 
           {/* ----- PREFIX + STATUS ----- */}
 
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
 
             <div>
 
@@ -2379,7 +2379,7 @@ return (
 
     {/* PAGE HEADER */}
 
-    <div className="flex items-center justify-between">
+    <div className="flex flex-col items-stretch justify-between gap-3 sm:flex-row sm:items-center">
 
       <div>
         <h1 className="text-2xl font-bold text-[#1F2937]">
@@ -2391,7 +2391,7 @@ return (
         </p>
       </div>
 
-      <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2">
 
         <button
           type="button"

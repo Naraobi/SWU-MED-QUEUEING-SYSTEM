@@ -488,7 +488,7 @@ export default function ReportsPage() {
             <p className="mt-1 text-sm text-[#4B5563]">{t('sa.rep.subtitle')}</p>
           </div>
 
-          <div className="flex items-center gap-3">
+          <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto sm:gap-3">
             <button
               type="button"
               onClick={() => setShowAudit(true)}
@@ -515,7 +515,7 @@ export default function ReportsPage() {
         {/* FILTER CARD - each dropdown applies when its own Apply is pressed */}
 
         <div className="mb-4 rounded-xl border border-[#E5E7EB] bg-white p-3 shadow-sm">
-          <div className="flex flex-wrap items-center gap-3">
+          <div className="flex flex-wrap items-center gap-2 sm:gap-3">
             <span className="text-[10px] font-bold uppercase tracking-wider text-[#4B5563]">
               {t('reports.type.label')}
             </span>

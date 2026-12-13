@@ -19,6 +19,7 @@ const {
   releaseCounter,
   getStaffCounter,
 } = require("../services/counterService");
+const { getDepartments } = require("../services/departmentService");
 
 function userRole(req) {
   return String(req.user?.role || "").trim().toLowerCase();
@@ -87,11 +88,34 @@ router.get("/", async (req, res) => {
       return res.status(403).json({ success: false, message: "You are not authorized to access counters." });
     }
     const counters = await getCounters();
-    const visibleCounters = role === "superadmin"
-      ? counters
-      : role === "admin"
-        ? counters.filter((counter) => String(counter.department_id) === String(req.user.department_id || ""))
-        : counters.filter((counter) => String(counter.department_id || "") === String(req.user.department_id || ""));
+    let visibleCounters = counters;
+    if (role !== "superadmin") {
+      const departmentIds = new Set();
+      const userDepartmentId = req.user.department_id ?? req.user.departmentId ?? req.user.department?.department_id ?? req.user.department?.id;
+      if (userDepartmentId != null && String(userDepartmentId)) departmentIds.add(String(userDepartmentId));
+
+      // Resolve department aliases from the canonical department record. This
+      // keeps admin scope intact when an account stores a department name or
+      // camelCase ID while counters use the database department_id.
+      const rawDepartmentName = typeof req.user.department === "object"
+        ? (req.user.department.department_name ?? req.user.department.name)
+        : (req.user.department ?? req.user.department_name);
+      const departmentName = String(rawDepartmentName || "").trim().toLowerCase();
+      if (departmentName || departmentIds.size === 0) {
+        const departments = await getDepartments();
+        const matchingDepartments = departments.filter((department) => {
+          const id = department.department_id ?? department.id ?? department.departmentId;
+          const name = String(department.department_name ?? department.name ?? "").trim().toLowerCase();
+          return (userDepartmentId != null && String(id) === String(userDepartmentId)) || (departmentName && name === departmentName);
+        });
+        matchingDepartments.forEach((department) => {
+          const id = department.department_id ?? department.id ?? department.departmentId;
+          if (id != null) departmentIds.add(String(id));
+        });
+      }
+
+      visibleCounters = counters.filter((counter) => departmentIds.has(String(counter.department_id ?? counter.departmentId ?? "")));
+    }
 
     return res.status(200).json({
       success: true,

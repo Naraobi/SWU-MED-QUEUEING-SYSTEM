@@ -217,11 +217,11 @@ function handleNavigate(key) {
       className="flex min-h-screen flex-col bg-[#F8F9FA]"
       style={{ fontFamily: 'Inter, sans-serif' }}
     >
-      <div className="flex flex-1">
+      <div className="flex flex-1 flex-col lg:flex-row">
         {/* Sidebar */}
-        <aside className="sticky top-0 flex h-screen w-64 flex-shrink-0 flex-col border-r border-[#E5E7EB] bg-white">
+        <aside className="z-20 flex w-full flex-shrink-0 flex-col border-b border-[#E5E7EB] bg-white lg:sticky lg:top-0 lg:h-screen lg:w-64 lg:border-b-0 lg:border-r">
           {/* Logo */}
-          <div className="shrink-0 border-b border-[#E5E7EB] px-6 py-5">
+          <div className="flex shrink-0 items-center justify-between gap-3 border-b border-[#E5E7EB] px-4 py-3 sm:px-6 lg:block lg:py-5">
             <button
               type="button"
               onClick={() => handleNavigate('dashboard')}
@@ -244,7 +244,7 @@ function handleNavigate(key) {
           </div>
 
           {/* Navigation */}
-          <nav className="swu-stagger flex-1 space-y-0.5 px-3 py-4">
+          <nav className="swu-stagger flex flex-1 gap-1 overflow-x-auto px-3 py-2 lg:block lg:space-y-0.5 lg:overflow-visible lg:py-4">
             {visibleNavItems.map(({ key, labelKey, icon: Icon }) => {
               const isActive = activePage === key;
 
@@ -253,7 +253,7 @@ function handleNavigate(key) {
                   key={key}
                   type="button"
                   onClick={() => handleNavigate(key)}
-                  className={`group relative flex w-full items-center gap-3 overflow-hidden rounded-lg px-3 py-2.5 text-sm font-medium transition-all duration-200 ${
+                  className={`group relative flex shrink-0 items-center gap-2 overflow-hidden rounded-lg px-3 py-2.5 text-xs font-medium transition-all duration-200 sm:text-sm lg:w-full lg:gap-3 ${
                     isActive
                       ? 'bg-[#9D0A0E] text-white shadow-sm shadow-[#9D0A0E]/30'
                       : 'text-[#4B5563] hover:translate-x-1 hover:bg-[#FBF1F1] hover:text-[#9D0A0E]'
@@ -270,7 +270,7 @@ function handleNavigate(key) {
           </nav>
 
           {/* Logout Button at the bottom of the sidebar */}
-          <div className="mt-auto flex h-[var(--bottom-bar-height)] shrink-0 items-center border-t border-[#E5E7EB] px-3">
+          <div className="mt-auto flex h-auto shrink-0 items-center border-t border-[#E5E7EB] px-3 py-2 lg:h-[var(--bottom-bar-height)]">
             <button
               type="button"
               onClick={() => setShowLogoutModal(true)}
@@ -285,7 +285,7 @@ function handleNavigate(key) {
         {/* Main area */}
         <div className="flex flex-1 flex-col">
           {/* Header — Figma: avatar + "Role / Page" on the left, bell + identity on the right */}
-          <header className="sticky top-0 z-30 flex items-center justify-between gap-4 border-b border-[#E5E7EB] bg-white px-8 py-3.5">
+          <header className="sticky top-0 z-30 flex min-w-0 items-center justify-between gap-2 border-b border-[#E5E7EB] bg-white px-3 py-2.5 sm:gap-4 sm:px-6 lg:px-8 lg:py-3.5">
             <div className="flex min-w-0 items-center gap-4">
               <span
                 aria-hidden="true"
@@ -294,7 +294,7 @@ function handleNavigate(key) {
                 {scopeInitials}
               </span>
 
-              <h1 className="truncate text-[22px] font-medium text-[#1F2937]">
+              <h1 className="truncate text-sm font-medium text-[#1F2937] sm:text-lg lg:text-[22px]">
                 {activePage === 'dashboard' || activePage === 'reports' ? (
                   t('sa.nav.superAdmin')
                 ) : (
@@ -305,7 +305,7 @@ function handleNavigate(key) {
               </h1>
             </div>
 
-            <div className="flex shrink-0 items-center gap-5">
+            <div className="flex shrink-0 items-center gap-2 sm:gap-5">
               {/* Notifications */}
               <NotificationsBell />
 
@@ -348,7 +348,7 @@ function handleNavigate(key) {
           </header>
 
           {/* Page content */}
-          <main className="flex-1 px-8 py-6">
+          <main className="min-w-0 flex-1 px-3 py-4 sm:px-5 sm:py-5 lg:px-8 lg:py-6">
             {children}
           </main>
 

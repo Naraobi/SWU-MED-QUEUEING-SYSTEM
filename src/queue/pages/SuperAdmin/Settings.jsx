@@ -273,7 +273,7 @@ function ThemeModal({ onClose, onOpenColorPicker }) {
           </div>
 
           {/* Swatch grid */}
-          <div className="mt-4 grid grid-cols-4 gap-2">
+        <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-4">
             {THEME_SWATCHES.map(({ key, colors }) => {
               const isSelected = selectedSwatch === key;
 
@@ -977,7 +977,7 @@ export default function Settings() {
           </p>
         </div>
 
-        <div className="flex items-center gap-2.5">
+        <div className="flex flex-wrap items-center gap-2 sm:gap-2.5">
           {isDirty && (
             <span className="flex items-center gap-1.5 text-xs font-semibold text-[#9D0A0E]">
               <span className="h-1.5 w-1.5 rounded-full bg-[#9D0A0E]" />

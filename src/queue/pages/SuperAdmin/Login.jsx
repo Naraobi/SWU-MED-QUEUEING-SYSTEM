@@ -316,13 +316,13 @@ async function handlePasswordChangeSuccess(
         className="pointer-events-none absolute inset-0 bg-[#6B1119]/45"
       />
 
-      <div className="relative z-10 flex min-h-screen flex-col gap-8 px-4 py-6 sm:px-8 lg:flex-row lg:items-end lg:gap-12 lg:py-10 lg:pb-40 lg:pl-20 lg:pr-12">
+      <div className="relative z-10 flex min-h-screen flex-col gap-5 px-3 py-4 sm:gap-8 sm:px-8 sm:py-6 lg:flex-row lg:items-end lg:gap-12 lg:py-10 lg:pb-40 lg:pl-20 lg:pr-12">
 
         {/* =====================================================
             LOGIN CARD
         ===================================================== */}
 
-        <div className="swu-pop w-full shrink-0 self-center rounded-2xl bg-white p-8 shadow-2xl sm:p-10 lg:max-w-md lg:self-end">
+        <div className="swu-pop w-full min-w-0 shrink-0 self-center rounded-2xl bg-white p-5 shadow-2xl sm:p-8 lg:max-w-md lg:p-10 lg:self-end">
 
           {/* LOGO + TITLE */}
 

@@ -1264,7 +1264,7 @@ const enabledFeatureCount = availableFeatures.filter(
 
       {/* ROLE LIST + DETAIL */}
 
-      <div className="grid min-h-[620px] grid-cols-[minmax(300px,26%)_minmax(0,1fr)] gap-5">
+      <div className="grid min-h-0 grid-cols-1 gap-4 lg:min-h-[620px] lg:grid-cols-[minmax(240px,26%)_minmax(0,1fr)] lg:gap-5">
         {/* ROLE LIST */}
 
         <section className="swu-enter flex flex-col gap-3">
@@ -1404,7 +1404,7 @@ const enabledFeatureCount = availableFeatures.filter(
                   </p>
                 </div>
 
-                <div className="mt-5 grid grid-cols-[minmax(0,1fr)_220px] gap-5">
+                <div className="mt-5 grid grid-cols-1 gap-5 xl:grid-cols-[minmax(0,1fr)_220px]">
                   <div>
                     <div className="flex items-start justify-between gap-3">
                       <div>
