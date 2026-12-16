@@ -33,6 +33,7 @@ import {
   Eye,
   EyeOff,
   CheckCircle2,
+  AlertCircle,
 } from 'lucide-react';
 
 // ===========================================================
@@ -1087,6 +1088,7 @@ const [resettingIds, setResettingIds] =
 
   const [showResetDone, setShowResetDone] = useState(false);
   const [resetDoneCount, setResetDoneCount] = useState(0);
+  const [resetError, setResetError] = useState('');
 
   const [verifyingResetPin, setVerifyingResetPin] =
   useState(false);  
@@ -2228,10 +2230,13 @@ await resetDepartmentIds(
       error
     );
 
-    setError(
-      error?.message ||
-        'Failed to delete the selected departments from the backend.'
-    );
+    const message = error?.message ||
+      'Failed to delete the selected departments from the backend.';
+    if (/user\(s\) are still assigned/i.test(message)) {
+      setResetError(message);
+    } else {
+      setError(message);
+    }
   }
 }
 
@@ -2978,6 +2983,11 @@ return (
       onClose={() => setShowResetDone(false)}
     />
 
+    <ResetDepartmentErrorModal
+      message={resetError}
+      onClose={() => setResetError('')}
+    />
+
       </div>
     );
 }
@@ -3012,6 +3022,40 @@ function ResetDepartmentDoneModal({ open, count, onClose }) {
             className="swu-press rounded-lg bg-[#9D0A0E] px-6 py-2 text-sm font-semibold text-white shadow-sm transition-all duration-200 hover:bg-[#7D080B]"
           >
             Done
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function ResetDepartmentErrorModal({ message, onClose }) {
+  if (!message) return null;
+
+  return (
+    <div className="swu-enter-fade fixed inset-0 z-[60] flex items-center justify-center bg-slate-900/50 px-4">
+      <div
+        role="alertdialog"
+        aria-modal="true"
+        aria-labelledby="reset-department-error-title"
+        className="swu-pop w-full max-w-md rounded-xl bg-white shadow-xl"
+      >
+        <div className="px-6 pb-5 pt-6">
+          <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-red-50 text-red-600">
+            <AlertCircle size={22} />
+          </div>
+          <h2 id="reset-department-error-title" className="text-center text-lg font-bold text-[#1F2937]">
+            Unable to reset department
+          </h2>
+          <p className="mt-2 text-center text-sm leading-6 text-[#4B5563]">{message}</p>
+        </div>
+        <div className="flex justify-center rounded-b-xl border-t border-[#E5E7EB] bg-[#F8F9FA] px-6 py-4">
+          <button
+            type="button"
+            onClick={onClose}
+            className="swu-press rounded-lg bg-[#9D0A0E] px-5 py-2 text-sm font-semibold text-white hover:bg-[#7D080B]"
+          >
+            OK
           </button>
         </div>
       </div>
