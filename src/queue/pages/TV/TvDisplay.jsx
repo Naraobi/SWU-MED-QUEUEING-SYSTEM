@@ -886,6 +886,10 @@ function KioskPicker() {
   const [kiosks, setKiosks] = useState(null);
   const [error, setError] = useState(null);
 
+  const activeKiosks = kiosks?.filter(
+    (kiosk) => String(kiosk.status || '').trim().toLowerCase() === 'active'
+  );
+
   useEffect(() => {
     getPublicKiosks()
       .then((rows) => setKiosks(Array.isArray(rows) ? rows : []))
@@ -907,7 +911,7 @@ function KioskPicker() {
         {!kiosks && !error && <p className="mt-4 text-sm text-[#9CA3AF]">Loading kiosks...</p>}
 
         <div className="mt-5 space-y-2">
-          {kiosks?.map((k) => (
+          {activeKiosks?.map((k) => (
             <button
               key={k.kiosk_id}
               type="button"
@@ -918,7 +922,7 @@ function KioskPicker() {
               <ArrowRight size={16} className="text-[#9CA3AF]" />
             </button>
           ))}
-          {kiosks && kiosks.length === 0 && (
+          {activeKiosks && activeKiosks.length === 0 && (
             <p className="text-sm text-[#9CA3AF]">No kiosks found.</p>
           )}
         </div>
@@ -958,6 +962,38 @@ function useKioskName(kioskId, enabled) {
   }, [kioskId, enabled]);
 
   return name;
+}
+
+function useKioskIsActive(kioskId) {
+  const [active, setActive] = useState(null);
+
+  useEffect(() => {
+    if (!kioskId) {
+      setActive(null);
+      return undefined;
+    }
+
+    let cancelled = false;
+    setActive(null);
+    getPublicKiosks()
+      .then((rows) => {
+        const kiosk = (Array.isArray(rows) ? rows : []).find(
+          (item) => String(item.kiosk_id) === String(kioskId)
+        );
+        if (!cancelled) {
+          setActive(String(kiosk?.status || '').trim().toLowerCase() === 'active');
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setActive(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [kioskId]);
+
+  return active;
 }
 
 /* ---------------------------------------------------------------
@@ -1109,6 +1145,7 @@ function NoLobbyVideoGuide({ kioskLabel, failed, tr }) {
 export default function TvDisplay() {
   const [params] = useSearchParams();
   const kioskId = params.get('kiosk');
+  const kioskIsActive = useKioskIsActive(kioskId);
 
   const now = useClock();
   const { loading, error, departments } = useKioskQueue(kioskId);
@@ -1262,7 +1299,10 @@ export default function TvDisplay() {
     setDragValue(null);
   }
 
-  if (!kioskId) return <KioskPicker />;
+  if (!kioskId || kioskIsActive === false) return <KioskPicker />;
+  if (kioskIsActive === null) {
+    return <div className="flex h-screen items-center justify-center text-sm text-[#9CA3AF]">Loading kiosk...</div>;
+  }
 
   return (
     <div className="flex h-screen w-screen flex-col overflow-hidden bg-[#F8F9FA]">

@@ -61,7 +61,7 @@ function RootRedirect() {
   }
 }
 
-  return <Navigate to="/patient" replace />;
+  return <Navigate to="/display" replace />;
 }
 
 function App() {
